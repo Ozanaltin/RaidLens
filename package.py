@@ -14,7 +14,7 @@ files = {k: k for k in (
     "tests/history_tests.cpp", "tests/hotkey_tests.cpp", "tests/core_tests.cpp", "tests/resolve.cpp", "tests/key_exit_tests.cpp",
     "src/adapter.hpp", "src/exporter.hpp", "src/metadata.hpp", "src/frontend.hpp", "src/dock.hpp", "src/engine.hpp", "src/encounter.hpp", "src/plugin.cpp", "src/watcher.hpp",
     "tests/dock_smoke.cpp", "tests/export_tests.cpp", "tests/engine_tests.cpp", "tests/timer_tests.cpp", "tests/qt_smoke.cpp",
-    "docs/TESTING.md", "docs/GUIDE.md", "SUPPORT.md", "docs/orbit.png",
+    "docs/TESTING.md", "docs/GUIDE.md", "SUPPORT.md", "docs/orbit.png", "docs/coffee.svg",
     "docs/default.png", "docs/audio.png", "docs/history.png", "data/locale/en-US.ini",
 )}
 files.update({

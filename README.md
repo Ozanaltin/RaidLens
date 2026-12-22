@@ -2,7 +2,7 @@
 
 **Record World of Warcraft raid pulls and Mythic+ runs in OBS Studio.** Choose your raid difficulties and minimum key level. RaidLens watches the Retail combat log and asks OBS to save each qualifying encounter as its own video.
 
-[Download the Windows beta](https://github.com/Ozanaltin/RaidLens/raw/1f4cda9d1520175722b5799e10af92b297b04d63/RaidLens-0.4.7-win64.zip) · [User guide](docs/GUIDE.md) · [Report a bug](https://github.com/Ozanaltin/RaidLens/issues) · [☕ Support RaidLens](SUPPORT.md)
+[Download the Windows beta](https://github.com/Ozanaltin/RaidLens/raw/1f4cda9d1520175722b5799e10af92b297b04d63/RaidLens-0.4.7-win64.zip) · [User guide](docs/GUIDE.md) · [Report a bug](https://github.com/Ozanaltin/RaidLens/issues) · [☕ Buy me a coffee](https://buymeacoffee.com/ozanaltin)
 
 ![Orbit showing a Heroic raid pull and a Mythic+ run with recording times and saved counts](docs/orbit.png)
 
@@ -43,7 +43,15 @@ If your priority is reducing encoder load while streaming, select **Use stream e
 
 Archon export is experimental. It needs a supported encounter, enough combat log data and a valid replay folder. Refresh Archon after **Replay ready**. A local replay can appear without a Warcraft Logs match, particularly for Mythic+ runs. You can attach an exact fight link manually in RaidLens.
 
-Settings, history and report links stay on your PC. RaidLens does not upload logs or collect payment details. The optional support button opens the project page in your browser. Remove names, private links and personal paths before sharing diagnostics.
+Settings, history and report links stay on your PC. RaidLens does not upload logs or collect payment details. Remove names, private links and personal paths before sharing diagnostics.
+
+## Support RaidLens
+
+RaidLens is free and open source. If it helped you review a pull or a key, a coffee helps me spend more time testing new encounters and keeping the plugin working across OBS and WoW updates.
+
+[![Buy me a coffee](docs/coffee.svg)](https://buymeacoffee.com/ozanaltin)
+
+You can also [help with testing and feedback](SUPPORT.md).
 
 [Build instructions and tests](docs/TESTING.md) · [GPL-2.0-or-later](LICENSE.txt) · [LLVM notices](LLVM-LICENSE.txt)
 
