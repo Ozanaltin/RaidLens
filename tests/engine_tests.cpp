@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "../src/engine.hpp"
+#include <cassert>
+#include <fstream>
+#include <filesystem>
+using namespace rl;
+struct Sim:Host {
+    bool recording=false,locked=false,fail=false,hang=false;
+    int starts=0,stops=0;
+    bool active()override{return recording;}
+    bool blocked()override{return locked;}
+    void start()override{assert(!recording);++starts;if(!fail)recording=true;}
+    void stop()override{assert(recording);++stops;if(!hang)recording=false;}
+};
+const string date="12/10/2026 22:06:12.4863  ";
+struct Rig {
+    Sim obs;
+    Engine engine{obs};
+    i64 now=timestamp(date),last=now;
+    Rig(){engine.rules={true,false,false,8,20,5};}
+    void tick(i64 ms=0){now+=ms;engine.tick(now,now,last);}
+    void line(string text,i64 delay=1000,i64 age=0){
+        auto e=parse(date+text);assert(e);last=now+=delay;
+        e->stamp=now-age;engine.event(*e,now,now);tick();
+    }
+};
+const string raid="ENCOUNTER_START,3492,\"Ula'tek\",16,20,3004";
+const string endRaid="ENCOUNTER_END,3492,\"Ula'tek\",16,20,0,3004";
+const string key="CHALLENGE_MODE_START,\"Murder Row\",2813,587,20,[10,9,147]";
+const string endKey="CHALLENGE_MODE_END,2813,0,0,0,0";
+void specs(){
+    {Rig r;r.engine.rules.keys=true;
+     r.line("CHALLENGE_MODE_START,\"The Blinding Vale\",2859,584,20,[10,9,147]");
+     r.line("ZONE_CHANGE,2859,\"The Blinding Vale\",23");assert(r.obs.recording);
+     r.line("ZONE_CHANGE,2694,\"Harandar\",0",295000);
+     assert(!r.obs.recording && r.engine.current.endTime==r.now && r.engine.current.result==0 && r.engine.current.exitedKey);}
+    {Rig r;r.engine.rules.keys=true;r.line(key);
+     r.line("CHALLENGE_MODE_END,2813,1,20,12000,0");auto t=r.now;
+     r.line("ZONE_CHANGE,2694,\"Harandar\",0");
+     assert(r.engine.current.endTime==t&&r.engine.current.result==1&&!r.engine.current.exitedKey);}
+    {Rig r;r.engine.rules.keys=true;r.line(key);r.line("COMBAT_LOG_VERSION,22");
+     assert(!r.engine.current.endTime&&!r.engine.current.exitedKey);}
+    {Rig r;r.line(raid);r.line("ZONE_CHANGE,2694,\"Harandar\",0");
+     assert(!r.engine.current.endTime&&!r.engine.current.exitedKey);}
+    assert(timestamp(date)%1000==486);
+    for(int mask=0;mask<16;mask++){
+        Rig r;r.engine.rules.mask=mask;
+        for(int i=0;i<4;i++)assert(r.engine.rules.raid(difficulties[i])==bool(mask&(1<<i)));
+        assert(!r.engine.rules.raid(8)&&!r.engine.rules.raid(23));
+    }
+    for(int d:{17,14,15,16}){
+        Rig r;r.engine.rules.mask=15;
+        r.line("ENCOUNTER_START,3492,\"Boss, A\","+std::to_string(d)+",20,3004");
+        assert(r.obs.recording);
+        r.line("ENCOUNTER_END,3492,\"Boss\","+std::to_string(d)+",20,1,3004");
+        r.tick(4999);assert(r.obs.recording);r.tick(1);
+        assert(!r.obs.recording && r.obs.starts==1 && r.obs.stops==1);
+    }
+    {Rig r;r.line("ENCOUNTER_START,3492,\"Boss\",15,20,3004");r.line(key);assert(!r.obs.starts);
+     r.line(raid,1000,31000);assert(!r.obs.starts);r.line(raid);
+     r.line(raid,0);r.line("ENCOUNTER_END,3493,\"Boss\",16,20,0");
+     r.line("ENCOUNTER_END,3492,\"Boss\",15,20,0");r.tick(6000);
+     assert(r.obs.starts==1&&r.obs.stops==0);
+     r.line(endRaid);r.line(endRaid);r.tick(4000);assert(r.obs.stops==1);}
+    for(int n:{2,19,20,21,22,23,30}){
+        Rig r;auto& rule=r.engine.rules;rule.keys=true;
+        assert(rule.key(n)==(n>=20));
+        r.line("CHALLENGE_MODE_START,\"Murder Row\",2813,587,"+std::to_string(n)+",[10,9]");
+        assert(r.obs.recording==(n>=20));
+        r.line("ZONE_CHANGE,2813,\"Murder Row\",8");
+        r.line("ENCOUNTER_START,1,\"Boss\",8,5,2813");r.line("ENCOUNTER_END,1,\"Boss\",8,5,0");
+        r.line("ENCOUNTER_START,1,\"Boss\",8,5,2813");r.line("ENCOUNTER_END,1,\"Boss\",8,5,1");
+        r.line("CHALLENGE_MODE_END,987,1,0");r.tick(6000);assert(!r.obs.stops);
+        r.line(endKey);r.tick(5000);assert(!r.obs.recording && r.obs.stops==r.obs.starts);
+    }
+    {Rig r;r.engine.rules.keys=true;r.line(key);r.line("ZONE_CHANGE,0,\"Outside\",0");
+     r.line(endKey);assert(r.obs.stops==1);}
+    {Rig r;r.obs.recording=true;r.line(raid);r.line(endRaid);r.tick(5000);
+     assert(r.obs.recording && !r.obs.stops && !r.obs.starts);}
+    {Rig r;r.obs.locked=true;r.line(raid);assert(!r.obs.starts);
+     r.engine.rules.preview=true;r.line(raid);assert(r.engine.state==State::Preview);
+     r.line(endRaid);r.tick(5000);assert(!r.engine.busy()&&!r.obs.starts&&!r.obs.stops);}
+    {Rig r;r.line(raid);r.obs.recording=false;r.engine.stopped();r.obs.recording=true;
+     r.line(endRaid);r.tick(5000);assert(r.obs.recording && !r.obs.stops);}
+    {Rig r;r.line(raid);r.line(endRaid);r.line(raid);
+     assert(r.obs.stops==1 && r.engine.waiting);r.engine.stopped();r.tick(125);
+     assert(r.obs.recording && r.obs.starts==2);r.line(endRaid);r.tick(5000);assert(r.obs.stops==2);}
+    {Rig r;r.line(raid);r.tick(420001);assert(r.obs.stops==1);}
+    {Rig r;r.line(raid);r.line("COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1");assert(r.obs.stops==1);}
+    {Rig r;r.line(raid);r.engine.disarm(r.now);r.tick();r.line(raid);assert(r.obs.stops==1 && r.obs.starts==1);}
+    {Rig r;r.obs.fail=true;r.line(raid);r.tick(8000);assert(!r.engine.busy()&&!r.obs.stops);}
+    {Rig r;r.obs.hang=true;r.line(raid);r.line(endRaid);r.tick(5000);
+     for(int i=0;i<5;i++)r.tick(6000);
+     assert(r.obs.stops==3 && r.engine.state==State::Stopping);}
+    {Rig r;r.engine.rules.enabled=false;r.line(raid);assert(!r.obs.starts);}
+    {Rules r;r.minimum=101;r.grace=30;r.normalize();
+     assert(r.minimum==99&&r.grace==15);}
+    {Decoder d;std::vector<Event> out;
+     auto s="\xEF\xBB\xBF"+date+"ENCOUNTER_START,7,\"Boss, \"\"One\"\"\",14,20,10\r\n"+
+         string(6000,'x')+"\n"+date+key+"\r\n"+date+endKey+"\n";
+     for(char c:s)d.feed(string_view(&c,1),[&](const Event &e){out.push_back(e);});
+     assert(out.size()==3&&out[0].name=="Boss, \"One\""&&out[1].level==20&&out[2].map==2813);}
+    assert(!parse(date+"ENCOUNTER_START,x,\"Bad\",16,20"));
+    assert(!parse(date+"CHALLENGE_MODE_START,\"Short\",123"));
+    puts("PASS: difficulty masks, key bounds, parser, timing, repulls, preview, ownership, blocked helper, failures and stop guards.");
+}
+void replay(const wchar_t *file,int minimum){
+    std::ifstream stream(std::filesystem::path(file),std::ios::binary);assert(stream);
+    Decoder d;std::vector<char> block(256*1024);
+    Rig r;r.engine.rules={true,false,true,15,minimum,5};
+    int raidStarts=0,ends=0,keys=0,keyEnds=0,leaves=0,resets=0,counts[4]={};
+    int matchedEnds=0;
+    i64 last=0;
+    auto push=[&](const Event &e){
+        i64 now=std::max(last,e.stamp);last=now;
+        auto update=[&](i64 t){r.engine.tick(t,t,t);if(r.engine.state==State::Stopping && !r.obs.recording)r.engine.stopped();};
+        update(now);
+        if(e.kind==Kind::Raid && r.engine.rules.raid(e.difficulty)){
+            ++raidStarts;for(int i=0;i<4;i++)if(e.difficulty==difficulties[i])++counts[i];
+        }
+        if(e.kind==Kind::RaidEnd && r.engine.rules.raid(e.difficulty))++ends;
+        if(e.key()){++keys;printf("  key +%d\n",e.level);}
+        if(e.kind==Kind::KeyEnd)++keyEnds;
+        int before=r.obs.stops;
+        const bool wasFinishing=r.engine.due!=0;
+        r.engine.event(e,now,now);
+        if(!wasFinishing && r.engine.due && (e.kind==Kind::KeyEnd || e.kind==Kind::RaidEnd))++matchedEnds;
+        update(now);update(now);
+        if(r.obs.stops>before && e.kind==Kind::Zone)++leaves;
+        if(r.obs.stops>before && e.kind==Kind::Reset)++resets;
+    };
+    while(stream){stream.read(block.data(),block.size());d.feed(string_view(block.data(),stream.gcount()),push);}
+    assert(stream.eof());
+    r.engine.tick(last+6000,last+6000,last);
+    bool incomplete=r.obs.recording;
+    if(incomplete){
+        // Simulate a log that stops growing without an end event.
+        r.engine.tick(last+420001,last+420001,last);
+    }
+    assert(!r.obs.recording && r.obs.starts==r.obs.stops);
+    printf("  raid starts %d [LFR %d, N %d, H %d, M %d] ends %d, key starts %d ends %d, simulated starts %d stops %d (matched %d, exit %d, reset %d, silence %d), open %d\n",
+        raidStarts,counts[0],counts[1],counts[2],counts[3],ends,keys,keyEnds,r.obs.starts,r.obs.stops,matchedEnds,leaves,resets,int(incomplete),int(r.obs.recording));
+}
+int wmain(int argc,wchar_t **argv){
+    specs();
+    int minimum=20;
+    for(int i=1;i<argc;i++){
+        if(std::wstring_view(argv[i]).starts_with(L"--min=")){
+            minimum=int(std::wcstol(argv[i]+6,nullptr,10));
+            if(minimum<2||minimum>99)return 2;
+            continue;
+        }
+        printf("Replay %d (minimum +%d)\n",i,minimum);replay(argv[i],minimum);
+    }
+    return 0;
+}

@@ -1,0 +1,14 @@
+/build/
+/dist/
+/ui-lab/
+/tools/
+/docs/RaidLens-TODO.md
+/docs/RaidLens-Roadmap.md
+/docs/RaidLens-Orbit-Encounters.png
+*.log
+*.mkv
+*.mp4
+*.dmp
+*.user
+.vs/
+__pycache__/
