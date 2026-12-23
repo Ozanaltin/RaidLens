@@ -6,10 +6,10 @@ import struct
 import zipfile
 
 root = Path(__file__).resolve().parent
-version = "RaidLens-0.4.7-win64"
+version = "RaidLens-0.4.8-win64"
 files = {k: k for k in (
     "README.md", "LICENSE.txt", "LLVM-LICENSE.txt", "build.ps1", "package.py",
-    "Install-Heroic-Test.cmd", "Install.cmd", "Rollback.cmd", "src/setup.cpp",
+    "Install-Heroic-Test.cmd", "Install.cmd", "Rollback.cmd", "src/setup.cpp", "src/updates.hpp", "tests/update_tests.cpp",
     "src/converter.hpp", "src/mkv.hpp", "tests/converter_tests.cpp", "src/bridge.hpp", "src/hotkey.hpp", "src/cover.hpp", "src/studio.hpp", "src/history.hpp", "src/pages.inc", "src/orbit.inc", "src/orbit_art.hpp", "tests/orbit_tests.cpp",
     "tests/history_tests.cpp", "tests/hotkey_tests.cpp", "tests/core_tests.cpp", "tests/resolve.cpp", "tests/key_exit_tests.cpp",
     "src/adapter.hpp", "src/exporter.hpp", "src/metadata.hpp", "src/frontend.hpp", "src/dock.hpp", "src/engine.hpp", "src/encounter.hpp", "src/plugin.cpp", "src/watcher.hpp",

@@ -2,6 +2,7 @@
 #pragma once
 #include "frontend.hpp"
 #include "converter.hpp"
+#include "updates.hpp"
 #include "hotkey.hpp"
 #include "cover.hpp"
 #include "encounter.hpp"
@@ -43,12 +44,12 @@ inline void label(HDC dc,const wstring& s,int x,int y,int w,int h,int size,int c
     SelectObject(dc,old);DeleteObject(f);
 }
 #include "orbit_art.hpp"
-enum Button { Arm, Preview, Finder, Normal, Heroic, Mythic, Keys, LowerMin, RaiseMin, LessTail, MoreTail, Browse, Custom, Archon, Output, Detect, LiveTimer, TryRaid, TryKey, MixPanel, HistoryPanel, ReportLink, LastLink, Support, Count };
+enum Button { Arm, Preview, Finder, Normal, Heroic, Mythic, Keys, LowerMin, RaiseMin, LessTail, MoreTail, Browse, Custom, Archon, Output, Detect, LiveTimer, TryRaid, TryKey, MixPanel, HistoryPanel, ReportLink, LastLink, Support, Daily, CheckUpdate, UpdateAction, Count };
 constexpr const wchar_t *names[]={L"Enable RaidLens",L"Preview only",L"LFR",L"Normal",L"Heroic",L"Mythic",
     L"Mythic+",L"Decrease minimum",L"Increase minimum",
-    L"Decrease stop delay",L"Increase stop delay",L"Browse for combat logs",L"Custom folder",L"Use Archon",L"Select output folder",L"Find Archon folder",L"Live timer",L"Test raid",L"Test key",L"Audio & cover",L"Attempt history",L"Current report",L"Last pull",L"Support RaidLens  \u2197"};
+    L"Decrease stop delay",L"Increase stop delay",L"Browse for combat logs",L"Custom folder",L"Use Archon",L"Select output folder",L"Find Archon folder",L"Live timer",L"Test raid",L"Test key",L"Audio & cover",L"Attempt history",L"Current report",L"Last pull",L"Support RaidLens  \u2197",L"Daily checks",L"Check updates",L"Update options"};
 static_assert(std::size(names)==Count);
-constexpr int timerSpace=228,height=653+timerSpace;
+constexpr int timerSpace=228,height=724+timerSpace;
 inline constexpr wchar_t supportUrl[]=L"https://github.com/Ozanaltin/RaidLens/blob/main/SUPPORT.md";
 struct Dock {
     HWND hwnd=nullptr,hostWindow=nullptr;
@@ -60,6 +61,7 @@ struct Dock {
     bool tabFocus=false,tracking=false;
     i64 settleAt=0;
     Settings settings;
+    updates::Updater updater;
     Exporter worker;
     wstring notice;
     Frontend front{settings,worker,notice};
@@ -176,6 +178,9 @@ struct Dock {
         place(Output,pad,447,W-2*pad,36);
         place(Browse,pad,535,W-2*pad,33);
         place(Support,pad,611+timerSpace,W-2*pad,31);
+        place(Daily,pad,648+timerSpace,half,29);
+        place(CheckUpdate,pad+half+gap,648+timerSpace,half,29);
+        place(UpdateAction,pad,683+timerSpace,W-2*pad,30);
         redraw();
     }
     void moveScroll(int v){
@@ -192,7 +197,7 @@ struct Dock {
             if(u(e.y+e.h)>scroll+visible())moveScroll(u(e.y+e.h+5)-visible());redraw();return;
         }
         constexpr int order[]={Arm,LiveTimer,TryRaid,TryKey,MixPanel,HistoryPanel,ReportLink,LastLink,Preview,Finder,Normal,Heroic,Mythic,Keys,
-            LowerMin,RaiseMin,LessTail,MoreTail,Custom,Archon,Detect,Output,Browse,Support};
+            LowerMin,RaiseMin,LessTail,MoreTail,Custom,Archon,Detect,Output,Browse,Support,Daily,CheckUpdate,UpdateAction};
         static_assert(std::size(order)==Count);
         int i=0;
         while(i<Count && order[i]!=focusId)++i;
@@ -212,7 +217,9 @@ struct Dock {
         auto dot=[&](int x,int y,int rad,int c){box(dc,x-u(rad),u(y-rad),u(rad*2),u(rad*2),u(rad),c);};
         logo(dc,pad,u(12),u(34),0x2bc7b6);
         text(L"RaidLens",pad+u(44),8,W-u(175),26,19,txt,700);
-        text(L"ORBIT   /   0.4.7",pad+u(45),31,W-u(175),16,10,muted,600);
+        bool update=updater.available();
+        text(update?L"UPDATE   /   "+wide(updater.offer->tag):L"ORBIT   /   "+wide(updates::version),
+             pad+u(45),31,W-u(175),16,10,update?amber:muted,600);
         drawEncounter(dc,mono());
         int saved=SaveDC(dc);
         OffsetViewportOrgEx(dc,0,u(timerSpace),nullptr);
@@ -292,6 +299,14 @@ struct Dock {
         if(id==Arm){
             label(dc,r.enabled?L"On":L"Off",0,0,w-u(44),h,u(13),r.enabled?violet:muted,600,DT_RIGHT);
             toggle(w-u(37),r.enabled);
+        }else if(id==Daily){
+            checkMark(u(1),settings.daily);
+            label(dc,names[id],u(24),0,w-u(24),h,u(12),settings.daily?txt:muted,550);
+        }else if(id==CheckUpdate||id==UpdateAction){
+            bool action=id==UpdateAction,ready=action&&updater.available();
+            box(dc,0,0,w,h,u(7),press?0x254549:hot?line:ready?0x153833:panel,ready?0x286064:line);
+            label(dc,action?updater.label():wstring(names[id]),u(3),0,w-u(6),h,u(12),
+                  updater.busy()?dim:ready?violet:txt,600,DT_CENTER);
         }else if(id==Support){
             box(dc,0,0,w,h,u(7),press?0x493a29:hot?0x372e24:0x241f1d,hot?amber:0x504232);
             int x=w/2-u(69),y=h/2;
@@ -392,11 +407,44 @@ struct Dock {
         r.normalize();settings.save(r);redraw();
         if(page)banner(r.enabled?L"RaidLens automation on":L"RaidLens automation off");
     }
+    bool updateBusy(){
+        if(closing||engine.busy()||tracker.live.active()||demo.example.present||converter.active||finding||
+           modal||choosing||(api.active&&api.active())||(api.streaming&&api.streaming()))return true;
+        std::lock_guard guard(worker.lock);
+        return worker.exporting||!worker.jobs.empty();
+    }
+    void updateClick(int id){
+        if(id==Daily){
+            settings.daily=!settings.daily;
+            if(!settings.daily&&updater.status==updates::Status::Checking)updater.interrupt();
+            settings.save(engine.rules);redraw();return;
+        }
+        if(updater.busy())return;
+        if(id==UpdateAction&&!updater.available()){
+            if(!launch(hwnd,updates::releases))banner(L"Could not open GitHub");
+            return;
+        }
+        if(updateBusy()){banner(L"Updates wait until OBS is idle");return;}
+        if(id==UpdateAction&&updater.status==updates::Status::Ready){
+            auto directory=updater.saved.parent_path();
+            std::error_code ec;
+            if(!fs::is_regular_file(updater.saved,ec)){
+                updater.saved.clear();updater.status=updates::Status::Available;
+                banner(L"ZIP moved. Download again if needed.");return;
+            }
+            if(!launch(hwnd,directory.wstring()))banner(L"Open your Downloads folder");
+            else banner(L"Exit OBS, unzip and run Install.cmd");
+            return;
+        }
+        updater.start(id==UpdateAction);
+        redraw();
+    }
     void click(int id){
         auto &r=engine.rules;
         if(closing)return;
         if(page){clickPage(id);return;}
         if(id<0||id>=Count)return;
+        if(id>=Daily){updateClick(id);return;}
         if(id==Support){
             if(!openSupport(hwnd,supportUrl))banner(L"Could not open your default browser");
             return;
@@ -507,6 +555,18 @@ struct Dock {
         engine.tick(now,wall,watcher.last.load());
         if(converter.active&&(engine.busy()||tracker.live.active()))converter.hold=true;
         refreshClock(now,changed||historyChanged);
+        if(updater.busy()){
+            if(updateBusy())updater.interrupt();
+            if(updater.poll(now,wall)){
+                if(updater.error)banner(L"Update check time could not be saved");
+                else if(updater.status==updates::Status::Ready)banner(L"Verified ZIP saved to Downloads");
+                else if(updater.status==updates::Status::DownloadFailed)banner(L"Check connection and Downloads folder");
+                redraw();
+            }
+        }else if(settings.daily&&updater.due(now,wall)){
+            updater.next=now+60000;
+            if(!updateBusy()){updater.start();redraw();}
+        }
         if(front.mixFailure&&engine.state==State::Live){
             engine.finish(now,true);notice=L"Audio conflict - stopping RaidLens recording";
         }
@@ -584,6 +644,7 @@ struct Dock {
     }
     void initialize(){
         settings.load(engine.rules);
+        updater.init(settings.file,mono());
         front.studio.init(settings.file);front.history.init(settings.file);
         if(settings.archon && settings.automatic){
             settings.archonDir.clear();worker.submit();finding=true;
@@ -698,7 +759,7 @@ struct Dock {
             if(l&PRF_CLIENT){frame(reinterpret_cast<HDC>(w));return 0;}
             break;
         case WM_PAINT:present(h);return 0;
-        case WM_DESTROY:closing=true;converter.shutdown();converter.poll(front.history);front.close();KillTimer(h,1);watcher.stop();worker.shutdown();break;
+        case WM_DESTROY:closing=true;updater.shutdown();converter.shutdown();converter.poll(front.history);front.close();KillTimer(h,1);watcher.stop();worker.shutdown();break;
         case WM_NCDESTROY:hwnd=nullptr;SetWindowLongPtrW(h,GWLP_USERDATA,0);break;
         }
         return DefWindowProcW(h,msg,w,l);

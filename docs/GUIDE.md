@@ -24,13 +24,21 @@ The destination applies to new recordings. **Custom folder** saves regular video
 
 ![Orbit showing a sample Heroic raid and a Mythic+ run](orbit.png)
 
-1. Exit OBS, extract the ZIP and run **Install.cmd** to preserve your current recording rules. Reopen OBS and check for **0.4.7** in **Docks > RaidLens**. On a fresh install, automation starts off with **Preview only** selected.
+1. Exit OBS, extract the ZIP and run **Install.cmd** to preserve your current recording rules. Reopen OBS and check for **0.4.8** in **Docks > RaidLens**. On a fresh install, automation starts off with **Preview only** selected.
 2. With automation off, click **Test raid** or **Test key**. These demos show sample times and counts without recording a video. Click the card to see the controls. Press **Esc** with the dock focused to switch back from the main controls.
 3. For a real recording, select your rules, clear **Preview only**, enable RaidLens and turn on WoW combat logging. Leave the OBS recording control idle. Orbit appears automatically on a qualifying pull or key.
 
 The **Support RaidLens** button below the encoder status opens the project’s support page on GitHub in your browser. You can use all features without clicking it.
 
 Use **Rollback.cmd** with OBS closed to restore the previous plugin and settings. **Install-Heroic-Test.cmd** changes recording rules for a dedicated test.
+
+## Check for updates
+
+From v0.4.8 onward, **Daily checks** is on by default. After a short startup delay, RaidLens checks GitHub if at least 24 hours have passed since the last successful check. It waits while streaming, recording, handling a pull or exporting. The request contains no combat logs, history or OBS settings. Turn **Daily checks** off to use **Check updates** manually.
+
+When a new version appears, choose **Download**. RaidLens checks the release again and verifies the ZIP against the published SHA-256 before saving it to Downloads. This checks file integrity. The Windows binaries are unsigned. **Open Downloads** shows the folder. Close OBS, extract the whole ZIP and run **Install.cmd**. Your settings carry over. RaidLens never launches the installer itself.
+
+If a check or download fails, retry while idle or use the [GitHub releases page](https://github.com/Ozanaltin/RaidLens/releases). Pick the Windows ZIP linked in the release notes. Versions before v0.4.8 need this manual upgrade once.
 
 ## Toggle RaidLens with a hotkey
 
@@ -55,7 +63,7 @@ When a running Mythic+ key leaves the dungeon for a different identified map bef
 
 1. Finish any stream, recording or export. Exit OBS, including its system tray icon. Extract the entire ZIP.
 2. Run **Install-Heroic-Test.cmd**. Alternatively open **RaidLens-Setup.exe** and type **H**. This installs the dock and arms recording for Heroic raids only. It turns Live timer on and Preview only and Mythic+ off. It keeps existing log paths, export settings, minimum key level and stop delay. Setup never starts OBS or goes live.
-3. Reopen OBS. In **Docks > RaidLens**, check version **0.4.7**, the **On** switch, **Heroic** and the log path. Check the Archon destination if you use it. Keep WoWOBSAutoClip closed. Let only one app record raid video. You can keep Archon live log uploads enabled.
+3. Reopen OBS. In **Docks > RaidLens**, check version **0.4.8**, the **On** switch, **Heroic** and the log path. Check the Archon destination if you use it. Keep WoWOBSAutoClip closed. Let only one app record raid video. You can keep Archon live log uploads enabled.
 4. Choose **Audio & cover** before the first pull. The default is your existing OBS audio and no new cover. If you want to hide chat, position and lock the cover before starting your stream. Check every scene that shows the game.
 5. Start WoW combat logging before pulling the boss. Use advanced combat logging for replay metadata. Start your stream normally. Leave the OBS recording control idle for RaidLens. The **Test raid** and **Test key** demos show sample encounters and are available with automation off. A real logged pull is required for automatic recording.
 6. After the first wipe or kill, wait for the stop delay and export, then open **Attempt history**. Click the pull and use **Play recording**. Check the opening, sound and chat placement. A link appears when Archon matches the fight, or you can add it manually.

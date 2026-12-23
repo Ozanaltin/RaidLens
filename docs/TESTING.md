@@ -8,11 +8,13 @@ Install an LLVM-MinGW C++20 compiler with the Clang integrated assembler, Python
 .\build.ps1 -ObsBin 'C:\Program Files\obs-studio\bin\64bit' -Package
 ```
 
-Pass `-Compiler` with the full path to your LLVM-MinGW clang++.exe if needed. A build without `-ObsBin` runs only the five standalone checks. Use the full suite for a release. The build writes to `build` and `dist`. It never installs the plugin or starts a public stream.
+Pass `-Compiler` with the full path to your LLVM-MinGW clang++.exe if needed. A build without `-ObsBin` runs only the six standalone checks. Use the full suite for a release. The build writes to `build` and `dist`. It never installs the plugin or starts a public stream.
 
-## Windows beta 0.4.7
+## Windows beta 0.4.8
 
-All twelve checks passed with OBS Studio 33.0.3 on Windows x64. They cover parsing, filters, end events, timers, Orbit, dock controls, hotkeys, Qt layout, replay conversion, export, history, native OBS integration and runtime symbols. The Qt test checked 66 dock layouts. The support control used a fake browser to check the exact URL, keyboard and mouse input, key repeat suppression and failure handling without sending any payment or recording command.
+All thirteen checks passed with OBS Studio 33.0.3 on Windows x64. They cover parsing, filters, end events, timers, Orbit, dock controls, hotkeys, Qt layout, replay conversion, export, history, native OBS integration and runtime symbols. The Qt test checked 66 dock layouts. The support control used a fake browser to check the exact URL, keyboard and mouse input, key repeat suppression and failure handling without sending any payment or recording command.
+
+Updater tests use a simulated GitHub response to exercise version checks, malformed data, the daily schedule, cancellation, download verification and existing files. They run offline.
 
 A separate portable OBS run used synthetic combat events. A Normal pull and a +19 key were skipped. One Heroic pull and two +20 keys produced three MKVs and three playable replay exports. Encounter results, rosters, times and key levels agreed with local history. OBS reported one allocation at shutdown, also seen in an earlier control run without the plugin.
 

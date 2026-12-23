@@ -90,7 +90,7 @@ int wmain(int argc,wchar_t** args){
     hide(host);report("hide again");
     show(host);report("open again");
     d.moveScroll(d.u(height));assert(d.scroll>0);
-    api.resize(host,500,920);report("large");assert(!d.scroll);
+    api.resize(host,500,height+40);report("large");assert(!d.scroll);
     // Match reported sizes, including short and wide OBS layouts.
     const int sizes[][2]={{306,175},{744,279},{752,279},{748,279},{1071,280},{1067,280},
         {811,280},{807,280},{815,306},{360,820},{744,279}};

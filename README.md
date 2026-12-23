@@ -2,17 +2,17 @@
 
 **Record World of Warcraft raid pulls and Mythic+ runs in OBS Studio.** Choose your raid difficulties and minimum key level. RaidLens watches the Retail combat log and asks OBS to save each qualifying encounter as its own video.
 
-[Download the Windows beta](https://github.com/Ozanaltin/RaidLens/raw/1f4cda9d1520175722b5799e10af92b297b04d63/RaidLens-0.4.7-win64.zip) · [User guide](docs/GUIDE.md) · [Report a bug](https://github.com/Ozanaltin/RaidLens/issues) · [☕ Buy me a coffee](https://buymeacoffee.com/ozanaltin)
+[Download the Windows beta v0.4.8](https://github.com/Ozanaltin/RaidLens/raw/3704382d3f0584cfe71a60ce0c372756f43eb2b0/RaidLens-0.4.8-win64.zip) · [User guide](docs/GUIDE.md) · [Report a bug](https://github.com/Ozanaltin/RaidLens/issues) · [☕ Buy me a coffee](https://buymeacoffee.com/ozanaltin)
 
 ![Orbit showing a Heroic raid pull and a Mythic+ run with recording times and saved counts](docs/orbit.png)
 
 ## Start here
 
-**Windows x64 · OBS Studio 33 · WoW Retail · v0.4.7 beta**
+**Windows x64 · OBS Studio 33 · WoW Retail · v0.4.8 beta**
 
 Tested on OBS 33.0.3. The installer and plugin are unsigned. This build targets a standard Windows installation of OBS.
 
-1. Download [RaidLens-0.4.7-win64.zip](https://github.com/Ozanaltin/RaidLens/raw/1f4cda9d1520175722b5799e10af92b297b04d63/RaidLens-0.4.7-win64.zip). If the download does not start, open the [file on GitHub](https://github.com/Ozanaltin/RaidLens/blob/1f4cda9d1520175722b5799e10af92b297b04d63/RaidLens-0.4.7-win64.zip) and click **Download raw file**. GitHub’s source archives require a build.
+1. Download [RaidLens-0.4.8-win64.zip](https://github.com/Ozanaltin/RaidLens/raw/3704382d3f0584cfe71a60ce0c372756f43eb2b0/RaidLens-0.4.8-win64.zip). If the download does not start, open the [file on GitHub](https://github.com/Ozanaltin/RaidLens/blob/3704382d3f0584cfe71a60ce0c372756f43eb2b0/RaidLens-0.4.8-win64.zip) and click **Download raw file**. GitHub’s automatic source archives require a build.
 2. Exit OBS, including its tray icon. Extract the whole ZIP and run **Install.cmd**. This preserves existing rules. A fresh installation starts with automation off and **Preview only** on.
 3. Open **Docks → RaidLens** in OBS. With automation off, click **Test raid** or **Test key** to try Orbit without recording. Click the card to return to [settings](docs/default.png).
 4. Enable advanced combat logging in WoW. Start logging with `/combatlog` if your logging addon has not started it. Check the combat log folder and recording filters in the dock.
@@ -23,11 +23,15 @@ To undo installation, close OBS and run **Rollback.cmd** from the same release. 
 <details>
 <summary>Verify the Windows download</summary>
 
-Run `Get-FileHash .\RaidLens-0.4.7-win64.zip -Algorithm SHA256` from the download folder in PowerShell. The expected SHA-256 is
+Run `Get-FileHash .\RaidLens-0.4.8-win64.zip -Algorithm SHA256` from the download folder in PowerShell. The expected SHA-256 is
 
-`65ac3069474c26f3cdfcd2de32bed101f2d03b4cee9c930aa8ac2e63953418f6`
+`5dde114bb7922c44a1cc3c811499f636eecd3ee160e0efd18609a7a77dd0473d`
 
 </details>
+
+## Updates
+
+Install v0.4.8 manually once if you have an older version. After that, RaidLens checks GitHub once a day when OBS is idle. Use **Check updates** to check now, or turn off **Daily checks** in the dock. When a new build appears, choose **Download** to save the verified Windows ZIP to Downloads. Close OBS, extract the ZIP and run **Install.cmd**. RaidLens never runs the installer automatically.
 
 ## Streaming and recording
 

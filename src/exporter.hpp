@@ -163,7 +163,7 @@ struct Exporter {
     std::thread thread;
     wstring message;
     std::optional<wstring> detected;
-    bool scan=false;
+    bool scan=false,exporting=false;
     ~Exporter(){shutdown();}
     void shutdown(){
         quit=true;
@@ -192,6 +192,7 @@ struct Exporter {
                 try{path=discover(logFolder());}catch(...){}
                 guard.lock();detected=std::move(path);continue;
             }
+            exporting=true;
             auto j=std::move(jobs.front());jobs.pop_front();
             message=j.archon?L"Preparing Archon replay...":L"Copying recording...";
             guard.unlock();
@@ -206,7 +207,7 @@ struct Exporter {
             catch(...){result=L"Export failed - OBS original kept";}
             if(api.log)api.log(300,"[RaidLens] Export %s, start %lld, end %lld: %s",
                 j.archon?"Archon":"custom",(long long)j.pull.stamp,(long long)j.pull.endTime,utf8(result).c_str());
-            guard.lock();message=std::move(result);
+            guard.lock();exporting=false;message=std::move(result);
         }
     }
 };

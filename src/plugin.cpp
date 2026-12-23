@@ -71,7 +71,7 @@ API bool obs_module_load(){
         installed=true;
         api.subscribe(eventCallback,dock);
         hotkey.install(dock->hwnd);
-        if(api.log)api.log(300,"[RaidLens] 0.4.7 dock loaded. Mode: %s",!dock->engine.rules.enabled?"off":dock->engine.rules.preview?"preview":"live");
+        if(api.log)api.log(300,"[RaidLens] 0.4.8 dock loaded. Mode: %s",!dock->engine.rules.enabled?"off":dock->engine.rules.preview?"preview":"live");
         return true;
     }catch(...){release();return false;}
 }

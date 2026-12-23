@@ -70,10 +70,10 @@ void restore(const fs::path& backup,const Targets& dest,size_t count){
 void rollback(const fs::path& base,const Targets& dest){
     fs::path last;
     if(fs::is_directory(base))for(auto &e:fs::directory_iterator(base)){
-        if(e.path().filename().wstring().starts_with(L"rl047-")&&e.is_directory()&&
+        if(e.path().filename().wstring().starts_with(L"rl048-")&&e.is_directory()&&
              fs::is_regular_file(e.path()/L"installed")&&last<e.path())last=e.path();
     }
-    require(!last.empty(),"No current 0.4.7 backup for this Windows user.");
+    require(!last.empty(),"No current 0.4.8 backup for this Windows user.");
     require(readFile(dest[0])==dll,"The installed DLL is different. Refusing to downgrade another build.");
     for(auto& n:names)require(fs::is_regular_file(last/n)||fs::is_regular_file((last/n).wstring()+L".absent"),"Incomplete backup.");
     ensureClosed();
@@ -82,7 +82,7 @@ void rollback(const fs::path& base,const Targets& dest){
 }
 void install(const fs::path& base,const Targets& dest,bool heroic){
     FILETIME ft;GetSystemTimeAsFileTime(&ft);
-    auto folder=base/(L"rl047-"+to_wstring((uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime));
+    auto folder=base/(L"rl048-"+to_wstring((uint64_t(ft.dwHighDateTime)<<32)|ft.dwLowDateTime));
     require(fs::create_directories(folder),"Could not create a unique backup.");
     for(size_t i=0;i<3;i++){
         auto file=folder/names[i];
@@ -108,9 +108,9 @@ void install(const fs::path& base,const Targets& dest,bool heroic){
         if(readFile(dest[0])!=dll)throw runtime_error("Installed DLL verification failed.");
         writeFile(dest[1],localeData);++count;
         if(heroic){writeFile(dest[2],readFile(ini));++count;}
-        writeFile(folder/L"installed","RaidLens 0.4.7");
+        writeFile(folder/L"installed","RaidLens 0.4.8");
     }catch(...){restore(folder,dest,count);throw;}
-    cout<<"RaidLens 0.4.7 installed and verified.\n";
+    cout<<"RaidLens 0.4.8 installed and verified.\n";
     if(heroic)cout<<"Heroic only. Automatic recording and timer on. Preview and Mythic+ off.\n";
     cout<<"Open OBS and check Docks > RaidLens before the next pull.\n";
 }
@@ -119,7 +119,7 @@ int wmain(int argc,wchar_t** argv){
     try{
         wstring mode=argc==2?argv[1]:L"";
         if(argc==1){
-            cout<<"RaidLens 0.4.7 for OBS 33 (Windows x64)\n"
+            cout<<"RaidLens 0.4.8 for OBS 33 (Windows x64)\n"
                 <<"H  Install for Heroic only, enabling automatic recording\n"
                 <<"I  Install and preserve current recording rules\n"
                 <<"R  Roll back to the previous plugin and settings\n"

@@ -39,7 +39,7 @@ inline wstring defaultLogs(){
 }
 struct Settings {
     wstring file=settingsPath(), folder=defaultLogs();
-    bool saved=true,archon=false,automatic=true,liveTimer=true;
+    bool daily=true,saved=true,archon=false,automatic=true,liveTimer=true;
     wstring customDir,archonDir;
     const wstring &destination()const{return archon?archonDir:customDir;}
     void load(Rules &r){
@@ -47,6 +47,7 @@ struct Settings {
         auto get=[&](const wchar_t *key,int def){return int(GetPrivateProfileIntW(L"RaidLens",key,def,file.c_str()));};
         r.enabled=get(L"Enabled",0)==1;r.preview=get(L"Preview",1)!=0;r.mask=get(L"Raids",8);
         r.keys=get(L"Keys",0)==1;r.minimum=get(L"Min",20);r.grace=get(L"Tail",5);r.normalize();
+        daily=get(L"DailyUpdates",1)==1;
         liveTimer=get(L"LiveTimer",1)==1;
         archon=get(L"UseArchon",0)==1;automatic=get(L"AutoDetect",1)==1;
         std::vector<wchar_t> dir(32768);
@@ -61,7 +62,7 @@ struct Settings {
         wstring temp=file+L".tmp";
         wstring text=L"\xFEFF[RaidLens]\r\n";
         auto add=[&](const wchar_t *k,int v){text+=wstring(k)+L"="+std::to_wstring(v)+L"\r\n";};
-        add(L"LiveTimer",liveTimer);add(L"Enabled",r.enabled);add(L"Preview",r.preview);add(L"Raids",r.mask);add(L"Keys",r.keys);
+        add(L"DailyUpdates",daily);add(L"LiveTimer",liveTimer);add(L"Enabled",r.enabled);add(L"Preview",r.preview);add(L"Raids",r.mask);add(L"Keys",r.keys);
         add(L"Min",r.minimum);add(L"UseArchon",archon);add(L"AutoDetect",automatic);add(L"Tail",r.grace);
         text+=L"CustomDir="+customDir+L"\r\nArchonDir="+archonDir+L"\r\n";
         text+=L"Logs="+folder+L"\r\n";

@@ -64,6 +64,19 @@ int wmain(){
         SendMessageW(d.hwnd,WM_KEYDOWN,VK_RETURN,1LL<<30);
         assert(opened==2 && !d.msg.empty() && !d.engine.rules.enabled && !starts && !stops);
         d.msg.clear(); d.tabFocus=false; d.focusId=-1;
+        assert(d.btn[UpdateAction].bottom<=d.visible()&&d.btn[Daily].top>d.btn[Support].bottom);
+        assert(d.settings.daily);
+        click(Daily);
+        Settings prefs;Rules rules;prefs.file=d.settings.file;prefs.load(rules);
+        assert(!prefs.daily);
+        api.streaming=[](){return true;};
+        click(CheckUpdate);
+        assert(!d.updater.busy()&&!d.msg.empty());
+        click(Daily);
+        d.updater.next=0;d.pulse();
+        assert(d.updater.next>mono()&&!d.updater.busy());
+        api.streaming=nullptr;
+        d.msg.clear(); d.tabFocus=false; d.focusId=-1;
         auto& studio=d.front.studio;
         studio.info.id="raid";studio.info.scenes={{"raid",L"World of Warcraft"}};
         studio.info.audio={{"one",L"Wow"},{"two",L"Discord"},{"three",L"YouTube Music"},
