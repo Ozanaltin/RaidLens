@@ -12,9 +12,10 @@ From the repository root on Linux with a C++20 compiler and Python 3.9+:
 ```sh
 work=$(mktemp -d)
 c++ -std=c++20 -O2 review/index.cpp -o "$work/raidlens-index"
-python3 tests/review_demo.py "$work/raidlens-index" --workspace
+python3 tests/review_demo.py "$work/raidlens-index" --viewer "$work/demo.html"
 python3 tests/review_test.py
 python3 tests/workspace_test.py
+python3 tests/viewer_test.py
 python3 tests/run_portable.py
 ```
 
@@ -24,21 +25,31 @@ The Windows build and demo still need verification.
 ```powershell
 $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
 clang++ -std=c++20 -O2 review/index.cpp -o "$work\raidlens-index.exe"
-python tests/review_demo.py "$work\raidlens-index.exe" --workspace
+python tests/review_demo.py "$work\raidlens-index.exe" --viewer "$work\demo.html"
+Start-Process "$work\demo.html"
 $env:CXX = "clang++"
 python tests/workspace_test.py
+python tests/viewer_test.py
 ```
+
+Open the generated `demo.html` in a local browser with JavaScript enabled.
+Search for `wipe`, clear the filters, then choose Mythic+ and set the minimum
+to 20. Only the +20 should remain. Select a supported local video to try
+marking and jumping. The demo supplies synthetic attempts, without footage.
+Use a new filename each time. No web server or internet connection is needed.
 
 The demo generates two temporary logs that share the second pull. Expect
 four rows in time order, a wipe, a kill across midnight, a +19 and a +20.
 The workspace demo compares the JSONL from import, refresh and reopening
-after moving both temporary logs with a direct scan. Omit `--workspace`
-to try just the C++ tool.
+after moving both temporary logs with a direct scan. Use `--workspace` instead
+of `--viewer PATH` to skip the HTML export, or omit both for the C++ tool.
+The viewer tests use Node.js 18+ if available for simulated controls and
+video timing. They do not exercise an actual browser or decoder.
 Append `--stress` to the demo command for a larger synthetic check. It uses
 about 122 MiB of temporary disk and checks 421 pulls with 64 repeated across
 files. It reports median elapsed time for five empty and five full launches,
 including output capture. On Linux it also samples the reviewer's memory
-high-water mark in a separate run. With `--workspace` it also times one
+high-water mark in a separate run. With either workspace option it also times one
 initial import and five launches each for refresh and reopen. The Python
 memory samples exclude the C++ child. Short peaks may be missed. Repeated filler
 and recently written files make this a warm synthetic test.
@@ -107,6 +118,40 @@ The wrapper keeps files separate, calls the same C++ reviewer and swaps
 the snapshot in a SQLite transaction only after the reviewer succeeds.
 The cache skips death rows because the current reviewer ignores them.
 
+## Browse a saved snapshot and review video
+
+After a successful import, export to a **new** private file outside the
+workspace and repository. The original combat logs can be offline.
+
+```sh
+python3 review/viewer.py "$work/raidlens-index" "$HOME/RaidLensReview" "$work/review.html"
+```
+
+Or in PowerShell:
+
+```powershell
+python review/viewer.py "$work\raidlens-index.exe" "$HOME\RaidLensReview" "$work\review.html"
+Start-Process "$work\review.html"
+```
+
+- The page contains names, times, IDs and results. Keep it private. Check the
+  UTC import timestamp before reviewing. After refreshing the workspace,
+  export a new page. Old pages never update.
+- Search by words, date, ID or result and narrow by difficulty and outcome.
+  Minimum key leaves raids visible. The timeline groups starts by local date
+  in pages of 50. Prev and Next step through the filtered attempts.
+- Choose one recording using the file picker. Preview it, pause at a verified
+  start and select **Mark start here**. Repeat for other attempts in that
+  recording. Selecting a different attempt pauses the video. **Jump to start**
+  seeks only to a position you marked for the selected row. Move or remove
+  incorrect marks. Ambiguous rows allow preview only.
+- Marks stay in memory for that file and page. Changing or unloading a file,
+  reloading or closing the page clears them. The page never modifies footage
+  or imports a file by name. Video support depends on the browser and codecs.
+  Check the picture, audio and seek position with a disposable test video
+  before using real footage. An official key duration can include penalties
+  and is never used as a playback offset.
+
 ## How to interpret gaps and overlaps
 
 A file boundary clears the decoder and tracker. An end in another file alone
@@ -128,4 +173,4 @@ Identical start fields can still coincide across different players or repeated
 wall-clock hours. Never assign a video using this ID alone. Out-of-order starts
 and unterminated tails are skipped. Refresh after writing completes. The C++
 reviewer scans its inputs in 128 KiB blocks and stores a summary per attempt
-in memory. Video matching is still pending.
+in memory. Automatic video matching is still pending.

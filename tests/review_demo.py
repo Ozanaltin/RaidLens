@@ -71,7 +71,7 @@ def sample_memory(command, label):
             print(f"Linux sampled {label} VmHWM: {peak} KiB")
 
 
-def workspace_demo(exe, first, second, measure):
+def workspace_demo(exe, first, second, measure, viewer_path):
     script = Path(__file__).resolve().parents[1] / "review/workspace.py"
     cache = first.parent / "workspace"
     command = [sys.executable, script, exe, cache, "--jsonl"]
@@ -98,6 +98,11 @@ def workspace_demo(exe, first, second, measure):
             if label == "import":
                 probe[probe.index(cache)] = cache.with_name("probe")
             sample_memory(probe, f"Python {label} wrapper")
+    if viewer_path:
+        sys.path.insert(0, str(script.parent))
+        import viewer
+        viewer.export(exe, cache, viewer_path, synthetic=True)
+        print("Open the new demo HTML in a browser.")
     print(f"Workspace database: {(cache / 'attempts.sqlite3').stat().st_size} bytes")
 
 
@@ -106,6 +111,7 @@ def main():
     parser.add_argument("exe", type=Path)
     parser.add_argument("--stress", action="store_true", help="use about 122 MiB of temporary disk")
     parser.add_argument("--workspace", action="store_true", help="test refresh and offline reopen")
+    parser.add_argument("--viewer", type=Path, help="export the workspace demo to a new .html file")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     with tempfile.TemporaryDirectory() as folder:
@@ -117,8 +123,8 @@ def main():
         subprocess.run([exe, first, "--also", second], check=True)
         if args.stress:
             stress(exe, first, second)
-        if args.workspace:
-            workspace_demo(exe, first, second, args.stress)
+        if args.workspace or args.viewer:
+            workspace_demo(exe, first, second, args.stress, args.viewer)
 
 
 if __name__ == "__main__":
