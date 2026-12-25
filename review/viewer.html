@@ -1,0 +1,264 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>RaidLens · Offline review</title>
+<style>
+:root { color-scheme:dark; --line:#30364b; --mint:#6ce4c9; --sub:#b0bbd2; --panel:#161b29 }
+* { box-sizing:border-box }
+body { margin:auto; padding:24px; max-width:1350px; background:#0e111b; color:#f2f4fa;
+  font:15px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+header,.bar,nav,.row { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+header { padding-bottom:20px; justify-content:space-between }
+h1,h2,p { margin:0 }
+h1 { font-size:23px; letter-spacing:-.8px }
+h1:before { content:""; display:inline-block; margin-right:10px; width:13px; height:13px;
+  border:4px solid var(--mint); border-radius:50%; box-shadow:inset 0 0 0 3px #0e111b; background:#a290fe }
+h2 { font-size:clamp(20px,2.2vw,30px); line-height:1.25; margin:8px 0; overflow-wrap:anywhere }
+small,p,footer { font-size:13px; color:var(--sub) }
+.tag,h3 { text-transform:uppercase; font-size:12px; letter-spacing:1.35px; font-weight:650; color:var(--mint) }
+h3 { margin:14px 6px 7px; color:var(--sub) }
+button,input,select,::file-selector-button { font:inherit; border-radius:7px; color:inherit;
+  background:#22293d; border:1px solid #404863; padding:8px 12px; min-height:40px; max-width:100% }
+button,select,::file-selector-button { cursor:pointer }
+button:enabled:hover,::file-selector-button:hover { background:#313c54 }
+button:disabled,input:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:2px solid var(--mint); outline-offset:1px }
+form { display:flex; gap:12px; flex-wrap:wrap; align-items:end; padding:17px 0; border-block:1px solid var(--line) }
+label { font-size:13px; color:var(--sub); min-width:0; flex:1 1 120px }
+label:first-child { flex:3 1 220px }
+label input,select { display:block; margin-top:5px; width:100%; color:white; font-size:15px; background:var(--panel) }
+main { display:grid; grid-template-columns:minmax(340px, 4fr) minmax(0, 7fr); gap:22px; margin-top:20px }
+nav { justify-content:space-between; font-size:14px }
+#timeline { max-height:65vh; overflow:auto; padding:2px 5px 4px 2px }
+.row { display:grid; gap:2px 10px; grid-template-columns:minmax(0,1fr) auto; width:100%; text-align:left;
+  background:var(--panel); border-color:transparent; margin:5px 0; padding:11px 13px }
+.row[aria-current=true] { background:#222e40; border-color:var(--mint); box-shadow:inset 3px 0 var(--mint) }
+.row b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.row small:last-child { text-align:right }
+.good { color:var(--mint) }
+.bad { color:#ffa698 }
+.warn { color:#ffcf80 }
+#details { padding:20px; border:1px solid var(--line); background:var(--panel); border-radius:13px; align-self:start }
+#facts { margin:10px 0; color:#e1e5f4; font-size:15px }
+#identity { overflow-wrap:anywhere; font:12px/1.5 monospace }
+#player { margin-top:18px; padding-top:15px; border-top:1px solid var(--line) }
+#file { border:0; padding:0; background:transparent; flex:1; min-width:150px; font-size:14px }
+::file-selector-button,#mark { background:var(--mint); color:#0e2525; font-weight:600; margin-right:8px }
+::file-selector-button:hover,#mark:enabled:hover { background:#adffed }
+video { width:100%; max-height:45vh; background:black; border-radius:8px; margin-top:12px }
+#status,#notice { margin-top:8px }
+#actions { margin-top:14px }
+footer { margin-top:20px; border-top:1px solid var(--line); padding-top:14px }
+[hidden] { display:none!important }
+@media(max-width:810px) {
+  body { padding:14px }
+  main { grid-template-columns:minmax(0,1fr); gap:14px }
+  #timeline { max-height:32vh }
+  #details { padding:14px }
+  form { gap:8px }
+  label:first-child { flex-basis:100% }
+}
+</style>
+<header>
+  <div class="bar"><h1>RaidLens</h1><span id="source" class="tag">Offline review</span></div>
+  <p id="snapshot"></p>
+</header>
+<noscript>Enable JavaScript locally to browse this saved review.</noscript>
+<form id="filters" autocomplete="off">
+  <label>Search attempts<input id="query" type="search" placeholder="Boss, dungeon, date or ID"></label>
+  <label>Difficulty<select id="mode"><option value="">All difficulties</option></select></label>
+  <label>Outcome<select id="result"><option value="">All outcomes</option></select></label>
+  <label>Minimum key<input type="number" id="minimum" min="2" max="99" placeholder="Any level"></label>
+  <button type="reset">Clear filters</button>
+</form>
+<main>
+  <section aria-label="Attempt timeline">
+    <nav><strong id="count" aria-live="polite"></strong>
+      <div><button id="prev">← Prev</button> <button id="next">Next →</button></div>
+    </nav>
+    <div id="timeline"></div>
+    <nav id="pages" hidden aria-label="Timeline pages">
+      <button id="back">Earlier</button><small id="range"></small><button id="more">Later</button>
+    </nav>
+  </section>
+  <section id="details">
+    <div id="summary" aria-live="polite">
+      <div class="tag" id="modeLabel"></div>
+      <h2 id="title"></h2>
+      <p id="facts"></p>
+      <p id="identity"></p>
+      <p id="notice" class="warn"></p>
+    </div>
+    <div id="player">
+      <div class="bar">
+        <input type="file" accept="video/*,.mkv" id="file" aria-label="Choose local recording">
+        <button id="close" disabled>Unload</button>
+      </div>
+      <video id="video" hidden controls playsinline preload="metadata" disableRemotePlayback></video>
+      <p id="status" role="status"></p>
+      <div class="bar" id="actions" hidden>
+        <button id="mark">Mark start here</button>
+        <button id="jump">Jump to start</button>
+        <button id="remove">Remove mark</button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Times are local to the log. This snapshot never refreshes itself. Recordings stay local.
+  Marks last until you change or unload the video, reload, or close this page.</footer>
+<script type="application/json" id="data"><!--SNAPSHOT--></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {rows, imported, logs, demo} = JSON.parse($("data").textContent);
+$("data").remove();
+if (demo) $("source").textContent = "Synthetic demo";
+$("snapshot").textContent = "Imported " + imported + "  ·  " + logs + (logs === 1 ? " log" : " logs");
+for (const field of ["mode","result"]) {
+  for (const value of [...new Set(rows.map(r => r[field]))].sort())
+    $(field).add(new Option(value, value));
+}
+if (rows.some(r => r.ambiguous)) $("result").add(new Option("Ambiguous", "ambiguous"));
+
+function clock(ms) {
+  if (ms == null) return "Unknown";
+  const two = n => String(n).padStart(2,"0");
+  return two(Math.floor(ms/60000)) + ":" + two(Math.floor(ms/1000)%60) +
+    (ms%1000 ? "." + String(ms%1000).padStart(3,"0") : "");
+}
+function mode(r) { return r.mode + (r.level ? r.level : ""); }
+function tone(r) {
+  if (r.ambiguous) return "warn";
+  if (["Kill","In time","Complete"].includes(r.result)) return "good";
+  return ["Wipe","Overtime"].includes(r.result) ? "bad" : "warn";
+}
+function element(tag, text, style="") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  node.className = style;
+  return node;
+}
+
+const timeline = $("timeline"), video = $("video"), marks = new Map();
+const buttons = new Map();
+let visible = [], selected, url = "", activeButton;
+const pageSize = 50;
+function drawPage(page) {
+  buttons.clear();
+  timeline.replaceChildren();
+  const start = page*pageSize, end = Math.min(start+pageSize,visible.length);
+  $("pages").hidden = visible.length <= pageSize;
+  $("range").textContent = (start+1) + "–" + end;
+  $("back").disabled = start === 0;
+  $("more").disabled = end === visible.length;
+  $("back").onclick = () => select(visible[start-1]);
+  $("more").onclick = () => select(visible[end]);
+  let day;
+  for (const r of visible.slice(start, end)) {
+    const date = r.start_local.slice(0,10);
+    if (day !== date) timeline.append(element("h3", day = date));
+    const button = element("button","","row");
+    button.append(element("b",r.name), element("span",r.ambiguous ? "Ambiguous" : r.result,tone(r)),
+      element("small",r.start_local.slice(11) + "  ·  " + mode(r)), element("small",clock(r.duration_ms)));
+    button.onclick = () => select(r);
+    buttons.set(r,button);
+    timeline.append(button);
+  }
+}
+function select(row, redraw=false) {
+  if (selected !== row) video.pause();
+  const index = visible.indexOf(row);
+  if (redraw || !buttons.has(row)) drawPage(Math.max(0,Math.floor(index/pageSize)));
+  selected = row;
+  $("count").textContent = (row ? index+1 + " of " : "") + visible.length + (visible.length === 1 ? " attempt" : " attempts");
+  $("prev").disabled = index <= 0;
+  $("next").disabled = index < 0 || index+1 === visible.length;
+  activeButton?.removeAttribute("aria-current");
+  activeButton = buttons.get(row);
+  if (row) {
+    activeButton.setAttribute("aria-current","true");
+    const box = activeButton.getBoundingClientRect(), list = timeline.getBoundingClientRect();
+    if (box.top < list.top || box.bottom > list.bottom)
+      timeline.scrollTop += box.top - list.top - list.height/2 + box.height/2;
+  }
+  $("title").textContent = row ? row.name : rows.length ? "No matching attempts" : "No attempts in this snapshot";
+  $("modeLabel").textContent = row ? mode(row) + "  ·  " + row.result : "";
+  $("facts").textContent = row ? row.start_local + (row.level ? "  ·  Official time " : "  ·  Duration ") +
+    clock(row.duration_ms) : rows.length ? "Clear filters to see the full timeline." : "Check the logs and import again.";
+  $("identity").textContent = row ? row.attempt_id : "";
+  $("notice").textContent = row?.ambiguous ? "Ambiguous attempt. Video marking is blocked." :
+    row?.level ? "The key clock can include penalties. Verify the start in the video." : "";
+  playback();
+}
+function filter() {
+  const terms = $("query").value.toLowerCase().trim().split(/\s+/);
+  const difficulty = $("mode").value, outcome = $("result").value;
+  visible = rows.filter(r => (!difficulty || r.mode === difficulty) &&
+    (!outcome || (outcome === "ambiguous" ? r.ambiguous : r.result === outcome)) &&
+    (!r.level || r.level >= Number($("minimum").value)) &&
+    terms.every(t => r.search.includes(t)));
+  select(visible.includes(selected) ? selected : visible[0], true);
+}
+for (const r of rows)
+  r.search = [r.name,r.start_local,mode(r),r.result,r.attempt_id,r.ambiguous ? "ambiguous" : ""].join(" ").toLowerCase();
+$("filters").oninput = filter;
+$("filters").onsubmit = e => e.preventDefault();
+$("filters").onreset = () => setTimeout(filter, 0);
+$("prev").onclick = () => select(visible[visible.indexOf(selected)-1]);
+$("next").onclick = () => select(visible[visible.indexOf(selected)+1]);
+
+// Marks refer to a row object in this snapshot and one explicitly chosen
+// file only. Never calculate media positions from dates or game timers.
+function ready() {
+  return url && video.currentSrc === url && !video.error && video.videoWidth > 0 &&
+    Number.isFinite(video.duration) && video.duration > 0;
+}
+function canMark() {
+  return selected && !selected.ambiguous && ready() && video.paused && !video.seeking &&
+    video.readyState >= 2 && video.currentTime >= 0 && video.currentTime < video.duration;
+}
+function playback() {
+  const position = marks.get(selected);
+  $("actions").hidden = !ready() || !selected || selected.ambiguous;
+  $("mark").disabled = !canMark();
+  $("mark").textContent = position == null ? "Mark start here" : "Move start here";
+  $("jump").disabled = $("remove").disabled = position == null;
+  $("status").textContent = !url ? "Choose a recording to review. No video is matched automatically." :
+    video.error || (video.readyState >= 1 && !video.videoWidth) ? "Cannot play this file. Try a supported video." :
+    !ready() ? "Reading video…" :
+    !selected || selected.ambiguous ? "Unlinked preview only." :
+    position == null ? "Unlinked preview. Pause at the verified start of this attempt to mark it." :
+    "Manual start at " + clock(Math.round(position*1000)) + " in this video.";
+}
+function loadFile(file) {
+  video.pause();
+  video.removeAttribute("src");
+  if (url) URL.revokeObjectURL(url);
+  marks.clear();
+  url = file ? URL.createObjectURL(file) : "";
+  if (url) video.src = url;
+  video.hidden = $("close").disabled = !file;
+  video.load();
+  playback();
+}
+$("file").onchange = e => loadFile(e.target.files[0]);
+$("close").onclick = () => { $("file").value = ""; loadFile(null); };
+for (const event of ["loadedmetadata","loadeddata","canplay","durationchange","play","pause","seeking","seeked","error","ended"])
+  video.addEventListener(event, playback);
+$("mark").onclick = () => {
+  if (canMark()) marks.set(selected, video.currentTime);
+  playback();
+};
+$("jump").onclick = () => {
+  if (ready() && marks.has(selected)) {
+    video.pause();
+    video.currentTime = marks.get(selected);
+  }
+};
+$("remove").onclick = () => { marks.delete(selected); playback(); };
+filter();
+</script>
+</html>
