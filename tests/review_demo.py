@@ -49,10 +49,14 @@ def stress(exe, first, second):
                     raise SystemExit("Unexpected result in overlapping raid logs")
         print(f"{label}: median of 5 launches including output {statistics.median(samples):.2f} ms")
     print(f"{first.stat().st_size + second.stat().st_size} bytes, 420 wipes, 1 kill")
+    sample_memory(command, "reviewer")
+
+
+def sample_memory(command, label):
     if sys.platform == "linux":
-        # Measure the reviewer separately, without the Python process or a full pipe.
+        # Sample just this process, excluding the harness and any children.
         peak = 0
-        with subprocess.Popen(command, stdout=subprocess.DEVNULL) as child:
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
             while child.poll() is None:
                 try:
                     for line in Path(f"/proc/{child.pid}/status").read_text().splitlines():
@@ -64,13 +68,44 @@ def stress(exe, first, second):
             if child.wait():
                 raise SystemExit("Memory sample failed")
         if peak:
-            print(f"Linux sampled reviewer VmHWM: {peak} KiB")
+            print(f"Linux sampled {label} VmHWM: {peak} KiB")
+
+
+def workspace_demo(exe, first, second, measure):
+    script = Path(__file__).resolve().parents[1] / "review/workspace.py"
+    cache = first.parent / "workspace"
+    command = [sys.executable, script, exe, cache, "--jsonl"]
+    refresh = command + ["--log", first, "--log", second]
+    expected = subprocess.check_output([exe, first, "--also", second, "--jsonl"])
+    for label, args, count in [("import", refresh, 1), ("refresh", refresh, 5 if measure else 1),
+                               ("reopen", command, 5 if measure else 1)]:
+        if label == "reopen":
+            # The temporary demo logs are no longer at the imported paths.
+            first.rename(first.with_suffix(".old"))
+            second.rename(second.with_suffix(".old"))
+        samples = []
+        for _ in range(count):
+            start = time.perf_counter()
+            result = subprocess.run(args, capture_output=True, check=True)
+            samples.append((time.perf_counter() - start) * 1000)
+            if result.stdout != expected:
+                raise SystemExit(f"Workspace {label} differs from a fresh scan")
+        print(f"Workspace {label} matched.", result.stderr.decode().strip())
+        if measure:
+            timing = "single launch" if count == 1 else f"median of {count} launches"
+            print(f"{timing} including output: {statistics.median(samples):.2f} ms")
+            probe = args.copy()
+            if label == "import":
+                probe[probe.index(cache)] = cache.with_name("probe")
+            sample_memory(probe, f"Python {label} wrapper")
+    print(f"Workspace database: {(cache / 'attempts.sqlite3').stat().st_size} bytes")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--stress", action="store_true", help="use about 122 MiB of temporary disk")
+    parser.add_argument("--workspace", action="store_true", help="test refresh and offline reopen")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     with tempfile.TemporaryDirectory() as folder:
@@ -82,6 +117,8 @@ def main():
         subprocess.run([exe, first, "--also", second], check=True)
         if args.stress:
             stress(exe, first, second)
+        if args.workspace:
+            workspace_demo(exe, first, second, args.stress)
 
 
 if __name__ == "__main__":

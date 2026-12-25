@@ -12,8 +12,9 @@ From the repository root on Linux with a C++20 compiler and Python 3.9+:
 ```sh
 work=$(mktemp -d)
 c++ -std=c++20 -O2 review/index.cpp -o "$work/raidlens-index"
-python3 tests/review_demo.py "$work/raidlens-index"
+python3 tests/review_demo.py "$work/raidlens-index" --workspace
 python3 tests/review_test.py
+python3 tests/workspace_test.py
 python3 tests/run_portable.py
 ```
 
@@ -23,16 +24,23 @@ The Windows build and demo still need verification.
 ```powershell
 $work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
 clang++ -std=c++20 -O2 review/index.cpp -o "$work\raidlens-index.exe"
-python tests/review_demo.py "$work\raidlens-index.exe"
+python tests/review_demo.py "$work\raidlens-index.exe" --workspace
+$env:CXX = "clang++"
+python tests/workspace_test.py
 ```
 
 The demo generates two temporary logs that share the second pull. Expect
 four rows in time order, a wipe, a kill across midnight, a +19 and a +20.
+The workspace demo compares the JSONL from import, refresh and reopening
+after moving both temporary logs with a direct scan. Omit `--workspace`
+to try just the C++ tool.
 Append `--stress` to the demo command for a larger synthetic check. It uses
 about 122 MiB of temporary disk and checks 421 pulls with 64 repeated across
 files. It reports median elapsed time for five empty and five full launches,
 including output capture. On Linux it also samples the reviewer's memory
-high-water mark in a separate run. Short peaks may be missed. Repeated filler
+high-water mark in a separate run. With `--workspace` it also times one
+initial import and five launches each for refresh and reopen. The Python
+memory samples exclude the C++ child. Short peaks may be missed. Repeated filler
 and recently written files make this a warm synthetic test.
 
 ## Review selected logs
@@ -59,6 +67,46 @@ Substitute your own paths. Keep output from personal logs private.
   Completed keys use the official duration, including penalties when present.
   A null duration means the tool could not establish it.
 
+## Save, resume and reopen a review
+
+Use Python 3.9+ with SQLite and the compiled indexer. Choose a new private
+folder outside the source tree and your log directory. For example, on Linux:
+
+```sh
+python3 review/workspace.py "$work/raidlens-index" "$HOME/RaidLensReview" --log older.txt --log newer.txt
+python3 review/workspace.py "$work/raidlens-index" "$HOME/RaidLensReview" --search wipe
+```
+
+In PowerShell after the Windows build:
+
+```powershell
+python review/workspace.py "$work\raidlens-index.exe" "$HOME\RaidLensReview" --log older.txt --log newer.txt
+python review/workspace.py "$work\raidlens-index.exe" "$HOME\RaidLensReview" --min-key 20 --jsonl
+```
+
+- **Refresh or retry.** Include the full selection with one `--log` per file.
+  A successful refresh replaces the selection. Include rotated logs to keep
+  their history. Use stable files. If a file changes during import, retry
+  after writing stops. An interrupted refresh leaves the previous snapshot
+  available. Retry with the same folder to reuse completed blocks.
+- **Reopen.** Omit all `--log` arguments to search the last successful import,
+  even with the originals offline. Check the import time on stderr. New log
+  events will only appear after a refresh. Filters affect the report only.
+- **Keep it private.** The SQLite database contains unencrypted candidate
+  event lines, including names and times. Partial imports can leave blocks
+  until the next successful refresh. Use only your own trusted workspace.
+  The tool replays compact files in a temporary directory. An abrupt process
+  exit can leave temporary files. Preserve original logs separately. For a
+  damaged cache, import the originals into a fresh folder.
+
+Refresh reads and hashes every input in 4 MiB blocks, including a short
+lookback for split lines. Identical blocks reuse saved event lines. This
+detects same-size edits even with unchanged timestamps, at the cost of
+reading every byte. For a one-off scan, use the direct C++ command.
+The wrapper keeps files separate, calls the same C++ reviewer and swaps
+the snapshot in a SQLite transaction only after the reviewer succeeds.
+The cache skips death rows because the current reviewer ignores them.
+
 ## How to interpret gaps and overlaps
 
 A file boundary clears the decoder and tracker. An end in another file alone
@@ -78,6 +126,6 @@ success. Filtering cannot clear an ambiguity.
 Use UTF-8 logs from one play history in the computer's local time zone.
 Identical start fields can still coincide across different players or repeated
 wall-clock hours. Never assign a video using this ID alone. Out-of-order starts
-and unterminated tails are skipped. Rerun after writing completes. Each run
-scans all selected files in 128 KiB blocks and stores a summary per attempt in
-memory. Persistent checkpoints and video matching are still pending.
+and unterminated tails are skipped. Refresh after writing completes. The C++
+reviewer scans its inputs in 128 KiB blocks and stores a summary per attempt
+in memory. Video matching is still pending.
