@@ -81,6 +81,17 @@ class ViewerTests(unittest.TestCase):
             viewer.export(self.log, self.cache, self.out)
         self.assertFalse(self.out.exists())
 
+    def test_reexport_is_a_separate_review(self):
+        self.save(LOG)
+        viewer.export(self.exe, self.cache, self.out)
+        first = self.read()
+        self.out = self.out.with_name("another.html")
+        viewer.export(self.exe, self.cache, self.out)
+        second = self.read()
+        self.assertEqual(first["rows"], second["rows"])
+        self.assertRegex(first["review_id"], r"^[0-9a-f]{32}$")
+        self.assertNotEqual(first["review_id"], second["review_id"])
+
     def test_empty_snapshot(self):
         self.save("")
         viewer.export(self.exe, self.cache, self.out)

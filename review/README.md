@@ -44,7 +44,8 @@ The workspace demo compares the JSONL from import, refresh and reopening
 after moving both temporary logs with a direct scan. Use `--workspace` instead
 of `--viewer PATH` to skip the HTML export, or omit both for the C++ tool.
 The viewer tests use Node.js 18+ if available for simulated controls and
-video timing. They do not exercise an actual browser or decoder.
+video timing. They check saving and restoring with real Web Crypto and
+synthetic bytes. They do not exercise an actual browser or decoder.
 Append `--stress` to the demo command for a larger synthetic check. It uses
 about 122 MiB of temporary disk and checks 421 pulls with 64 repeated across
 files. It reports median elapsed time for five empty and five full launches,
@@ -145,12 +146,38 @@ Start-Process "$work\review.html"
   recording. Selecting a different attempt pauses the video. **Jump to start**
   seeks only to a position you marked for the selected row. Move or remove
   incorrect marks. Ambiguous rows allow preview only.
-- Marks stay in memory for that file and page. Changing or unloading a file,
-  reloading or closing the page clears them. The page never modifies footage
-  or imports a file by name. Video support depends on the browser and codecs.
-  Check the picture, audio and seek position with a disposable test video
-  before using real footage. An official key duration can include penalties
-  and is never used as a playback offset.
+- The page never modifies footage. Video support depends on the browser
+  and codecs. Check picture, audio and seek position with a disposable
+  test video before using real footage. An official key duration can
+  include penalties and is never used as a playback offset.
+
+### Resume manual marks
+
+1. Use a finished recording. After marking starts, choose **Prepare marks**,
+   wait for the recording check, then click **Download marks**. Keep the
+   JSON file private with the original HTML and recording. Preparing alone
+   saves nothing. Moving or removing a mark invalidates the download link.
+   Closing the page or changing the video clears marks from memory.
+2. Open that same HTML again and choose the recording. Before adding marks,
+   choose **Restore marks** and select your saved JSON. Renaming or moving
+   the files is fine. Each new HTML export has a separate identity, even
+   if you export the same workspace twice. To start over with an empty set,
+   unload and choose the recording again.
+3. Select **Marked only** to narrow the current filters. Use **Next** and
+   **Jump to start** to check the positions. Restoring never seeks or plays
+   automatically. A mismatch rejects the entire set. Recheck your three
+   files if restoration fails.
+
+Both operations read the whole video locally in 4 MiB slices. Large recordings
+can take time. **Cancel** leaves current marks intact. Switching files also
+cancels pending work. If the browser lacks Web Crypto on local pages, manual
+marks still work for the session. JSON files are limited to 1 MiB.
+
+The JSON stores an export identifier, byte count, row numbers, positions in
+seconds and a checksum. The checksum covers the export, positions, attempt
+IDs and ordered video blocks. It detects accidental changes and same-name
+substitutions. It cannot authenticate whoever made the marks or confirm that
+they chose the correct pull. Only load your own trusted files.
 
 ## How to interpret gaps and overlaps
 

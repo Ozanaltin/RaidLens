@@ -6,6 +6,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import subprocess
 
@@ -24,7 +25,10 @@ def export(exe, folder, output, *, synthetic=False):
         sources = snapshot["sources"]
         report = workspace.review(db, sources, exe.resolve(strict=True), ["--jsonl"])
 
-    data = {"imported": snapshot["imported"], "logs": len(sources), "demo": synthetic,
+    # Bind manual marks to this particular export, even when two play
+    # histories have identical timestamps and attempt IDs.
+    data = {"review_id": secrets.token_hex(16), "imported": snapshot["imported"],
+            "logs": len(sources), "demo": synthetic,
             "rows": [json.loads(line) for line in report.splitlines()]}
     # Prevent even a quoted encounter name from terminating the data element.
     payload = json.dumps(data, separators=(",", ":")).replace("<", r"\u003c")

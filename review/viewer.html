@@ -50,7 +50,12 @@ nav { justify-content:space-between; font-size:14px }
 ::file-selector-button:hover,#mark:enabled:hover { background:#adffed }
 video { width:100%; max-height:45vh; background:black; border-radius:8px; margin-top:12px }
 #status,#notice { margin-top:8px }
-#actions { margin-top:14px }
+#actions,#resume { margin-top:14px }
+#resume { border-top:1px solid var(--line); padding-top:12px }
+#resume p { margin-top:6px }
+#download { color:var(--mint); font-weight:600 }
+#only { flex:none; cursor:pointer }
+#marked { display:inline; width:auto; min-height:0; accent-color:var(--mint) }
 footer { margin-top:20px; border-top:1px solid var(--line); padding-top:14px }
 [hidden] { display:none!important }
 @media(max-width:810px) {
@@ -77,6 +82,7 @@ footer { margin-top:20px; border-top:1px solid var(--line); padding-top:14px }
 <main>
   <section aria-label="Attempt timeline">
     <nav><strong id="count" aria-live="polite"></strong>
+      <label id="only" hidden><input id="marked" type="checkbox"> Marked only</label>
       <div><button id="prev">← Prev</button> <button id="next">Next →</button></div>
     </nav>
     <div id="timeline"></div>
@@ -104,16 +110,28 @@ footer { margin-top:20px; border-top:1px solid var(--line); padding-top:14px }
         <button id="jump">Jump to start</button>
         <button id="remove">Remove mark</button>
       </div>
+      <div id="resume" hidden>
+        <div class="bar">
+          <strong id="total"></strong>
+          <button id="prepare">Prepare marks</button>
+          <a id="download" download="RaidLens-marks.json" hidden>Download marks</a>
+          <button id="restore">Restore marks</button>
+          <input id="sidecar" type="file" accept=".json" hidden>
+          <button id="cancel" hidden>Cancel</button>
+        </div>
+        <p id="hint"></p>
+        <p id="progress" role="status"></p>
+      </div>
     </div>
   </section>
 </main>
 <footer>Times are local to the log. This snapshot never refreshes itself. Recordings stay local.
-  Marks last until you change or unload the video, reload, or close this page.</footer>
+  Download marks before changing videos or closing this page. Restore them with this same HTML and video.</footer>
 <script type="application/json" id="data"><!--SNAPSHOT--></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const {rows, imported, logs, demo} = JSON.parse($("data").textContent);
+const {rows, imported, logs, demo, review_id} = JSON.parse($("data").textContent);
 $("data").remove();
 if (demo) $("source").textContent = "Synthetic demo";
 $("snapshot").textContent = "Imported " + imported + "  ·  " + logs + (logs === 1 ? " log" : " logs");
@@ -144,7 +162,7 @@ function element(tag, text, style="") {
 
 const timeline = $("timeline"), video = $("video"), marks = new Map();
 const buttons = new Map();
-let visible = [], selected, url = "", activeButton;
+let visible = [], selected, url = "", activeButton, recording, job;
 const pageSize = 50;
 function drawPage(page) {
   buttons.clear();
@@ -196,7 +214,9 @@ function select(row, redraw=false) {
 function filter() {
   const terms = $("query").value.toLowerCase().trim().split(/\s+/);
   const difficulty = $("mode").value, outcome = $("result").value;
-  visible = rows.filter(r => (!difficulty || r.mode === difficulty) &&
+  const markedOnly = $("marked").checked;
+  visible = rows.filter(r => (!markedOnly || marks.has(r)) &&
+    (!difficulty || r.mode === difficulty) &&
     (!outcome || (outcome === "ambiguous" ? r.ambiguous : r.result === outcome)) &&
     (!r.level || r.level >= Number($("minimum").value)) &&
     terms.every(t => r.search.includes(t)));
@@ -206,7 +226,8 @@ for (const r of rows)
   r.search = [r.name,r.start_local,mode(r),r.result,r.attempt_id,r.ambiguous ? "ambiguous" : ""].join(" ").toLowerCase();
 $("filters").oninput = filter;
 $("filters").onsubmit = e => e.preventDefault();
-$("filters").onreset = () => setTimeout(filter, 0);
+$("marked").onchange = filter;
+$("filters").onreset = () => { $("marked").checked = false; setTimeout(filter, 0); };
 $("prev").onclick = () => select(visible[visible.indexOf(selected)-1]);
 $("next").onclick = () => select(visible[visible.indexOf(selected)+1]);
 
@@ -217,7 +238,7 @@ function ready() {
     Number.isFinite(video.duration) && video.duration > 0;
 }
 function canMark() {
-  return selected && !selected.ambiguous && ready() && video.paused && !video.seeking &&
+  return !job && selected && !selected.ambiguous && ready() && video.paused && !video.seeking &&
     video.readyState >= 2 && video.currentTime >= 0 && video.currentTime < video.duration;
 }
 function playback() {
@@ -225,7 +246,17 @@ function playback() {
   $("actions").hidden = !ready() || !selected || selected.ambiguous;
   $("mark").disabled = !canMark();
   $("mark").textContent = position == null ? "Mark start here" : "Move start here";
-  $("jump").disabled = $("remove").disabled = position == null;
+  $("jump").disabled = position == null || position >= video.duration;
+  $("remove").disabled = !!job || position == null;
+  $("resume").hidden = !ready();
+  $("hint").hidden = !!job || !!progress.textContent;
+  $("hint").textContent = marks.size ? "Prepare checks the entire video before download." :
+    "Restore a saved JSON file here before adding new marks.";
+  $("only").hidden = !marks.size;
+  $("total").textContent = marks.size + (marks.size === 1 ? " mark" : " marks");
+  $("prepare").hidden = !marks.size || !!job || !$("download").hidden;
+  $("restore").hidden = !!marks.size || !!job;
+  $("cancel").hidden = !job;
   $("status").textContent = !url ? "Choose a recording to review. No video is matched automatically." :
     video.error || (video.readyState >= 1 && !video.videoWidth) ? "Cannot play this file. Try a supported video." :
     !ready() ? "Reading video…" :
@@ -234,6 +265,8 @@ function playback() {
     "Manual start at " + clock(Math.round(position*1000)) + " in this video.";
 }
 function loadFile(file) {
+  resetTransfer();
+  recording = file;
   video.pause();
   video.removeAttribute("src");
   if (url) URL.revokeObjectURL(url);
@@ -242,23 +275,139 @@ function loadFile(file) {
   if (url) video.src = url;
   video.hidden = $("close").disabled = !file;
   video.load();
-  playback();
+  if ($("marked").checked) {
+    $("marked").checked = false;
+    filter();
+  } else playback();
 }
 $("file").onchange = e => loadFile(e.target.files[0]);
 $("close").onclick = () => { $("file").value = ""; loadFile(null); };
 for (const event of ["loadedmetadata","loadeddata","canplay","durationchange","play","pause","seeking","seeked","error","ended"])
   video.addEventListener(event, playback);
 $("mark").onclick = () => {
-  if (canMark()) marks.set(selected, video.currentTime);
+  if (canMark()) {
+    resetTransfer();
+    marks.set(selected, video.currentTime);
+  }
   playback();
 };
 $("jump").onclick = () => {
-  if (ready() && marks.has(selected)) {
+  if (ready() && marks.has(selected) && marks.get(selected) < video.duration) {
     video.pause();
     video.currentTime = marks.get(selected);
   }
 };
-$("remove").onclick = () => { marks.delete(selected); playback(); };
+$("remove").onclick = () => {
+  if (job || !marks.delete(selected)) return;
+  resetTransfer();
+  if (!marks.size) $("marked").checked = false;
+  filter();
+};
+
+// Private sidecar v1. The checksum binds the ordered video bytes, the
+// export and the manual positions. It does not authenticate the author.
+const format = "RaidLens-marks-1", maxBytes = 1024*1024, chunk = 4*1024*1024;
+const progress = $("progress"), download = $("download");
+function resetTransfer(message="") {
+  job = null;
+  if (!download.hidden) URL.revokeObjectURL(download.href);
+  download.removeAttribute("href");
+  download.hidden = true;
+  progress.textContent = message;
+}
+function check(active) {
+  if (active !== job || !ready()) throw new Error("Video unavailable.");
+}
+async function checksum(active, file, entries) {
+  // SHA-256 of the metadata digest followed by each 4 MiB block digest.
+  // Read one slice at a time. The digest list takes 8 KiB per GiB.
+  const digests = new Uint8Array(32*(1 + Math.ceil(file.size/chunk)));
+  const hash = async bytes => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const metadata = [format, review_id, file.size, entries, entries.map(([i]) => rows[i].attempt_id)];
+  digests.set(await hash(new TextEncoder().encode(JSON.stringify(metadata))));
+  for (let offset = 0; offset < file.size; offset += chunk) {
+    check(active);
+    progress.textContent = "Checking recording… " + Math.floor(100*offset/file.size) + "%";
+    const end = Math.min(offset + chunk, file.size);
+    const bytes = await file.slice(offset,end).arrayBuffer();
+    check(active);
+    if (bytes.byteLength !== end-offset) throw new Error("Short read.");
+    digests.set(await hash(bytes), 32*(1 + offset/chunk));
+  }
+  check(active);
+  return Array.from(await hash(digests), n => n.toString(16).padStart(2,"0")).join("");
+}
+async function restoreMarks(active, file, input) {
+  const invalid = "Invalid marks file. No marks restored.";
+  if (input.size > maxBytes) return invalid;
+  const data = JSON.parse(await input.text());
+  check(active);
+  if (data?.format !== format || !Array.isArray(data.marks) || !data.marks.length ||
+      data.marks.length > rows.length || typeof data.checksum !== "string" ||
+      !/^[a-f0-9]{64}$/.test(data.checksum)) return invalid;
+  if (data.review !== review_id) return "Different review. Open the original HTML file.";
+  if (data.bytes !== file.size) return "Different recording size. No marks restored.";
+  const pending = new Map();
+  for (const pair of data.marks) {
+    if (!Array.isArray(pair) || pair.length !== 2) return invalid;
+    const [index, seconds] = pair;
+    if (!Number.isSafeInteger(index) || index < 0 || index >= rows.length ||
+        rows[index].ambiguous || pending.has(rows[index]) ||
+        !Number.isFinite(seconds) || seconds < 0 || seconds >= video.duration)
+      return invalid;
+    pending.set(rows[index], seconds);
+  }
+  const actual = await checksum(active, file, data.marks);
+  check(active);
+  if (actual !== data.checksum) return "Recording or marks changed. No marks restored.";
+  if ([...pending.values()].some(t => t >= video.duration)) return invalid;
+  for (const [row, seconds] of pending) marks.set(row, seconds);
+  return "Marks restored. Use Marked only to browse them.";
+}
+async function prepareMarks(active, file) {
+  const entries = [];
+  rows.forEach((row, i) => { if (marks.has(row)) entries.push([i, marks.get(row)]); });
+  const data = {format, review:review_id, bytes:file.size, marks:entries, checksum:"0".repeat(64)};
+  if (JSON.stringify(data).length > maxBytes) return "Too many marks for one file. Limit 1 MiB.";
+  data.checksum = await checksum(active, file, entries);
+  check(active);
+  download.href = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"}));
+  download.hidden = false;
+  return "Ready. Download the JSON file and keep it with this review.";
+}
+async function transfer(input) {
+  const file = recording;
+  if (job || !ready() || (input ? marks.size : !marks.size)) return;
+  if (!globalThis.crypto?.subtle || !globalThis.TextEncoder) {
+    progress.textContent = "This browser cannot verify local files. Manual marks still work.";
+    playback();
+    return;
+  }
+  const active = job = {};
+  progress.textContent = "Checking marks…";
+  playback();
+  try {
+    if (!Number.isSafeInteger(file.size) || file.size <= 0) throw new Error("Invalid video.");
+    const message = input ? await restoreMarks(active, file, input) : await prepareMarks(active, file);
+    if (active === job) progress.textContent = message;
+  } catch {
+    if (active === job) progress.textContent = "Could not verify files. Marks unchanged.";
+  } finally {
+    if (active === job) {
+      job = null;
+      playback();
+    }
+  }
+}
+$("prepare").onclick = () => transfer(null);
+$("restore").onclick = () => $("sidecar").click();
+$("sidecar").onchange = e => {
+  const input = e.target.files[0];
+  e.target.value = "";
+  if (input) return transfer(input);
+};
+$("cancel").onclick = () => { resetTransfer("Cancelled. Marks unchanged."); playback(); };
+$("marked").checked = false;
 filter();
 </script>
 </html>
