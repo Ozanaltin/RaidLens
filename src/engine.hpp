@@ -58,8 +58,10 @@ inline bool leftInstance(const Event& run,const Event& e){
     return e.difficulty!=run.difficulty;
 }
 inline bool matchesKeyEnd(const Event& e,int map,int id,int level){
-    return e.kind==Kind::KeyEnd && (!e.map || e.map==map || e.map==id) &&
-           (e.level<=0 || e.level==level);
+    if(e.kind!=Kind::KeyEnd || e.map<=0 || (e.map!=map && e.map!=id))return false;
+    // Only a parsed, explicit reset may stop a live key without its level.
+    // Offline review and late success corrections require the exact level.
+    return e.level==level || (e.result==0 && e.level==0);
 }
 // Zone and completion rows can arrive in either order. Keep the identity of
 // one provisional exit, never a pointer into the sortable history vector.
@@ -163,9 +165,10 @@ inline std::optional<Event> parse(string_view row){
         }
         break;
     case Kind::KeyEnd:
-        if(f.size()<2 || (e.map=number(f[1]))<0)return {};
-        if(f.size()>2)e.result=number(f[2]);
-        if(f.size()>3)e.level=number(f[3]);
+        if(f.size()<4 || (e.map=number(f[1]))<0 || (e.level=number(f[3]))<0)return {};
+        e.result=number(f[2]);
+        // Do not turn a truncated row or invalid clock into a zero-time reset.
+        if(e.result==0 && !e.level && (f.size()<5 || number(f[4])!=0))return {};
         if(f.size()>4)e.durationMs=std::max(0,number(f[4]));
         break;
     case Kind::Zone:
@@ -182,6 +185,8 @@ inline std::optional<Event> parse(string_view row){
     }
     default:break;
     }
+    // All live consumers (recorder, timer and history) need a definite result.
+    if((e.kind==Kind::RaidEnd || e.kind==Kind::KeyEnd) && e.result!=0 && e.result!=1)return {};
     return e;
 }
 

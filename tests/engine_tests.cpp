@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "../src/engine.hpp"
+#include "../src/encounter.hpp"
 #include <cassert>
 #include <fstream>
 #include <filesystem>
@@ -28,7 +28,53 @@ const string raid="ENCOUNTER_START,3492,\"Ula'tek\",16,20,3004";
 const string endRaid="ENCOUNTER_END,3492,\"Ula'tek\",16,20,0,3004";
 const string key="CHALLENGE_MODE_START,\"Murder Row\",2813,587,20,[10,9,147]";
 const string endKey="CHALLENGE_MODE_END,2813,0,0,0,0";
+// A damaged but newline-terminated end must not cut the video, freeze
+// the clock or discard a second start awaiting the OBS stopped callback.
+void weakEnds(){
+    auto check=[](const string& start,const string& bad,const string& good){
+        Rig live,queued;
+        live.engine.rules.keys=queued.engine.rules.keys=true;
+        live.line(start);
+        Tracker timer;
+        timer.event(live.engine.current,live.now,live.now);
+        queued.line(raid);queued.line(start);
+        assert(queued.engine.waiting && queued.engine.state==State::Stopping);
+
+        Decoder decoder;
+        decoder.feed(date+bad+"\r\n",[&](Event e){
+            e.stamp=live.now+1000;
+            timer.event(e,e.stamp,e.stamp);
+            live.engine.event(e,e.stamp,e.stamp);
+            e.stamp=queued.now+1000;
+            queued.engine.event(e,e.stamp,e.stamp);
+        });
+        live.tick(10000);
+        assert(live.obs.recording && !live.obs.stops && !live.engine.due);
+        assert(!live.engine.current.endTime && timer.live.active());
+        assert(queued.engine.waiting);
+        queued.engine.stopped();queued.tick(1100);
+        assert(queued.obs.starts==2 && queued.obs.recording);
+
+        live.line(good);
+        auto end=parse(date+good);assert(end);end->stamp=live.now;
+        timer.event(*end,live.now,live.now);
+        assert(timer.live.result==(end->kind==Kind::KeyEnd?"In time":"Kill"));
+        assert(live.engine.current.result==1 && live.engine.current.endTime==live.now);
+        live.tick(4999);assert(live.obs.recording);
+        live.tick(1);assert(live.obs.stops==1 && !live.obs.recording);
+    };
+    for(auto suffix:{"",",",",bad",",2",",9,12000"})
+        check(raid,string("ENCOUNTER_END,3492,\"Test\",16,20")+suffix,
+              "ENCOUNTER_END,3492,\"Test\",16,20,1,11000");
+    for(auto fields:{"2813","2813,0","2813,1","2813,0,","2813,0,0","2813,0,0,bad",
+                     "2813,0,0,1000","2813,0,bad,0","2813,0,19,0","2813,1,-1,3000",
+                     "2813,1,bad,3000","2813,1,0,3000","2813,9,20,3000","2813,,20",
+                     "0,1,20,3000","0,0,0,0","2813,1,19,3000","9999,1,20,3000"})
+        check(key,string("CHALLENGE_MODE_END,")+fields,"CHALLENGE_MODE_END,587,1,20,3000");
+    puts("PASS: invalid or unrelated ends leave recording, timer and queued starts intact.");
+}
 void specs(){
+    weakEnds();
     {Rig r;r.engine.rules.keys=true;
      r.line("CHALLENGE_MODE_START,\"The Blinding Vale\",2859,584,20,[10,9,147]");
      r.line("ZONE_CHANGE,2859,\"The Blinding Vale\",23");assert(r.obs.recording);

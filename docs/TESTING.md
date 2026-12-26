@@ -10,6 +10,19 @@ Install an LLVM-MinGW C++20 compiler with the Clang integrated assembler, Python
 
 Pass `-Compiler` with the full path to your LLVM-MinGW clang++.exe if needed. A build without `-ObsBin` runs only the six standalone checks. Use the full suite for a release. The build writes to `build` and `dist`. It never installs the plugin or starts a public stream.
 
+## Portable recording checks
+
+From the repository root on Linux, run `python3 tests/run_portable.py` with
+a C++20 compiler. The recorder is simulated. Invalid or unrelated end rows
+must leave the timer running, preserve a queued start and never trigger a
+stop. A subsequent valid end must still honor the configured stop delay.
+
+For a Windows check, build the development branch as above. In preview
+mode, verify a +20 completion, an early exit and a same-dungeon restart.
+A matching explicit reset (result, level and elapsed time all zero) still
+ends the live segment. A delayed reset can belong to the previous key.
+The offline reviewer leaves that result unresolved without stronger evidence.
+
 ## Windows beta 0.4.8
 
 All thirteen checks passed with OBS Studio 33.0.3 on Windows x64. They cover parsing, filters, end events, timers, Orbit, dock controls, hotkeys, Qt layout, replay conversion, export, history, native OBS integration and runtime symbols. The Qt test checked 66 dock layouts. The support control used a fake browser to check the exact URL, keyboard and mouse input, key repeat suppression and failure handling without sending any payment or recording command.
