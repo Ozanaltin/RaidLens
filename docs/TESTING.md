@@ -25,11 +25,36 @@ must not start another recording, even after a manual stop. A newer start
 for the same encounter must work. This check assumes chronological logs
 and does not persist across process restarts.
 
-For a Windows check, build the development branch as above. In preview
-mode, verify a +20 completion, an early exit and a same-dungeon restart.
-A matching explicit reset (result, level and elapsed time all zero) still
-ends the live segment. A delayed reset can belong to the previous key.
-The offline reviewer leaves that result unresolved without stronger evidence.
+### Same-dungeon restart
+
+A matching reset with zero result, level and elapsed time normally ends
+a live key. If the preceding start was in the same dungeon and had no
+matching key end, that reset could belong to either run. This includes
+filtered keys and runs where a zone exit stopped the video. RaidLens
+ignores these resets, including repeats. It also ignores a level-zero
+reset at the exact start timestamp. A genuine abandon with only this
+evidence can keep recording until a level-specific end, instance exit,
+manual stop or another stop condition. The offline reviewer continues
+to require a matching level for every key end.
+
+On Windows, build as above. Use isolated portable OBS with streaming
+off, preview and Live timer on, Mythic+ enabled, minimum +20 and a
+five-second stop delay. Watch an empty temporary `WoWCombatLog-A.txt`.
+Append each row with a fresh local timestamp, two spaces and a newline.
+
+1. Append `CHALLENGE_MODE_START,"Test",2813,587,19`, then
+   `ZONE_CHANGE,2694,"Outside",0`. The +19 should skip recording.
+2. Append `CHALLENGE_MODE_START,"Test",2813,587,20`, then
+   `CHALLENGE_MODE_END,2813,0,0,0` twice. After ten seconds the +20
+   should still be active, with no result in local history.
+3. At 68 seconds from the +20 start, append
+   `CHALLENGE_MODE_END,587,1,20,60000`. Check for a one-minute result
+   and a preview stop after five seconds.
+4. Start another +20 and repeat the zero-level reset a second later.
+   Since the previous key completed, this reset should end the preview.
+   Repeat with preview off in a test scene and verify both +20 clips.
+
+### Duplicate starts after rotation
 
 To verify duplicate handling, use an isolated portable OBS installation,
 a test scene and a temporary log folder. Keep streaming off. Create an
@@ -65,6 +90,6 @@ A separate portable OBS run used synthetic combat events. A Normal pull and a +1
 1. In preview mode, verify that the correct combat log and encounter appear. Check which other recorders are active.
 2. Make a short test recording, then verify its first and last seconds, length, audio sources and scene cover.
 3. If streaming, check the dock encoder status while both outputs run. Verify the recording and stream quality separately.
-4. Test a wipe, kill, early keystone exit and timed completion. If using Archon, inspect both the local replay and any server match.
+4. Test a wipe, kill, early keystone exit and timed completion. With third-party exports off, compare each local video's first and last seconds with the corresponding attempt in RaidLens history.
 
-The tests do not establish a performance gain or guarantee third-party server matching. Keep the original videos.
+These checks do not establish a performance gain. Keep the original videos.

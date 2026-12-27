@@ -228,6 +228,30 @@ struct StartOrder {
     }
 };
 
+// Filter once before live events fan out to history, timer and recorder.
+// Zone exits, manual stops and rotations can precede the game's key end.
+// Observe starts even below the recording threshold. Never alter the log.
+struct LiveKeyFilter {
+    StartOrder starts;
+    int map=0,id=0,level=0;
+    bool ambiguousReset=false;
+    bool allow(const Event& e,i64 wall){
+        if(e.kind==Kind::KeyEnd){
+            if(!map || e.stamp<starts.latest || !matchesKeyEnd(e,map,id,level))return true;
+            // Repeated zero-level resets cannot tell two runs apart.
+            if(!e.level && (ambiguousReset || e.stamp==starts.latest))return false;
+            map=0; // A matching end resolves the predecessor for the next start.
+        }else if(e.key() || e.kind==Kind::Raid){
+            auto previous=starts.latest;
+            if(!starts.take(e,wall))return true;
+            ambiguousReset=map>0 && e.key() && previous<e.stamp &&
+                           (e.map==map || (e.id>0 && e.id==id));
+            map=e.key()?e.map:0;id=e.id;level=e.level;
+        }
+        return true;
+    }
+};
+
 struct Host {
     virtual bool active()=0;
     virtual bool blocked()=0;
@@ -308,7 +332,8 @@ struct Engine {
         if(e.kind==Kind::RaidEnd || e.kind==Kind::KeyEnd){
             auto ends=[&](const Event &a){
                 if(e.stamp<a.stamp)return false;
-                if(a.key())return matchesKeyEnd(e,a.map,a.id,a.level);
+                // Do not attach a queued key's result to the old video.
+                if(a.key())return a.stamp==starts.latest && matchesKeyEnd(e,a.map,a.id,a.level);
                 return e.kind==Kind::RaidEnd && e.id==a.id && e.difficulty==a.difficulty;
             };
             if(waiting && ends(*waiting))waiting.reset();

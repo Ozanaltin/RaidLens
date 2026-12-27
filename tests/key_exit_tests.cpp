@@ -26,6 +26,7 @@ struct Scenario {
     wstring status;
     TestHost host{settings,exporter,status};
     Engine engine{host};
+    LiveKeyFilter keys;
     History& db=host.history;
     Encounter& timer=host.tracker.live;
     const i64 start=timestamp("12/15/2026 00:18:37.3773");
@@ -36,6 +37,7 @@ struct Scenario {
         auto event=parse("12/15/2026 00:18:37.3773  "+line);assert(event);
         event->stamp=start+ms;
         auto now=ms+delay+1,wall=event->stamp+delay;
+        if(!keys.allow(*event,wall))return;
         db.track(*event,wall);
         host.tracker.event(*event,now,wall);
         engine.event(*event,now,wall);
@@ -62,6 +64,22 @@ struct Scenario {
     }
 };
 int wmain(){
+    {
+        Scenario s;s.leave();s.tick(s.exitMs);s.finalize();
+        auto restart=s.exitMs+500;
+        s.send(s.key,restart);s.tick(restart);
+        s.send("CHALLENGE_MODE_END,2859,0,0,0",restart+100);
+        s.send("CHALLENGE_MODE_END,584,0,0,0",restart+200);
+        s.tick(restart+6000);
+        auto a=s.db.lookup(s.start+restart,-20,8);
+        assert(a && a->result==-1 && !a->end && s.db.active==a->start);
+        assert(s.host.stops==1 && s.timer.active() && !s.engine.due);
+        s.send(s.success,restart+296450);
+        a=s.db.lookup(s.start+restart,-20,8);
+        assert(a && a->result==1 && a->end==s.start+restart+296450);
+        assert(s.db.rows.size()==2 && s.db.rows.front().result==0);
+        assert(s.timer.official && s.engine.current.result==1);
+    }
     for(bool stopping:{false,true}){
         Scenario s;s.leave();s.checkExit();
         if(stopping)s.tick(s.exitMs);

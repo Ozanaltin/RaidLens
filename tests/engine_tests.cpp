@@ -16,12 +16,16 @@ const string date="12/10/2026 22:06:12.4863  ";
 struct Rig {
     Sim obs;
     Engine engine{obs};
+    LiveKeyFilter keys;
     i64 now=timestamp(date),last=now;
     Rig(){engine.rules={true,false,false,8,20,5};}
     void tick(i64 ms=0){now+=ms;engine.tick(now,now,last);}
-    void line(string text,i64 delay=1000,i64 age=0){
+    bool line(string text,i64 delay=1000,i64 age=0){
         auto e=parse(date+text);assert(e);last=now+=delay;
-        e->stamp=now-age;engine.event(*e,now,now);tick();
+        e->stamp=now-age;
+        bool allowed=keys.allow(*e,now);
+        if(allowed)engine.event(*e,now,now);
+        tick();return allowed;
     }
 };
 const string raid="ENCOUNTER_START,3492,\"Ula'tek\",16,20,3004";
@@ -124,7 +128,63 @@ void repeatedStarts(){
      r.engine.event(e,r.now+1,e.stamp);assert(r.obs.starts==2);}
     puts("PASS: replayed starts after stop, rotation, completion, skip, failure, queue cancellation and timer expiry.");
 }
+// A previous key may still owe an end even after its recording stopped.
+// Drive the timer and recorder with the same rows, including filtered keys.
+void keyRestarts(){
+    const string low="CHALLENGE_MODE_START,\"Test\",2813,587,19";
+    const string other="CHALLENGE_MODE_START,\"Other\",2859,584,19";
+    const string success="CHALLENGE_MODE_END,587,1,20,60000";
+    const string exit="ZONE_CHANGE,2694,\"Outside\",0";
+    for(auto first:{key,low}){
+        Rig r;r.engine.rules.keys=true;
+        Tracker timer;
+        auto send=[&](const string& line,i64 ms=1000){
+            if(!r.line(line,ms))return;
+            auto e=*parse(date+line);e.stamp=r.now;
+            timer.event(e,r.now,r.now);
+        };
+        send(first);send(exit,300000);
+        if(first==key)r.engine.stopped();
+        assert(!r.obs.recording && timer.live.finished);
+        send(key);auto start=r.now;
+        send(endKey,0);send("CHALLENGE_MODE_END,587,0,0,0",100);
+        r.tick(6000);
+        assert(r.obs.recording && !r.engine.due && !r.engine.current.endTime);
+        assert(timer.live.active() && timer.live.pull.stamp==start);
+        send(success,61900);
+        assert(timer.live.official && timer.live.frozenMs==60000);
+        assert(r.engine.current.result==1 && r.engine.current.endTime==start+68000);
+        r.tick(4999);assert(r.obs.recording);
+        r.tick(1);assert(!r.obs.recording && r.obs.starts==r.obs.stops);
+    }
+    // OBS has yet to acknowledge the first stop. A weak end must affect
+    // neither attempt. A level-specific end belongs only to the new one.
+    for(bool finishQueued:{false,true}){
+        Rig r;r.engine.rules.keys=true;
+        r.line(key);r.line(key,60000);r.line(endKey,1);
+        assert(r.engine.waiting && !r.engine.current.endTime);
+        if(finishQueued){
+            r.line("CHALLENGE_MODE_END,587,0,20,0",100);
+            assert(!r.engine.waiting && !r.engine.current.endTime);
+        }
+        r.engine.stopped();r.tick();
+        assert(r.obs.recording==!finishQueued);
+        if(!finishQueued){
+            r.line(endKey);r.tick(6000);assert(r.obs.recording);
+            r.line(exit);assert(!r.obs.recording && r.engine.current.exitedKey);
+        }
+    }
+    // A different dungeon or a resolved predecessor leaves a real reset usable.
+    for(auto first:{other,low}){
+        Rig r;r.engine.rules.keys=true;r.line(first);
+        if(first==low)r.line("CHALLENGE_MODE_END,2813,1,19,60000",68000);
+        r.line(key);r.line(endKey);r.tick(5000);
+        assert(r.obs.starts==1 && r.obs.stops==1 && r.engine.current.result==0);
+    }
+    puts("PASS: same-dungeon delayed resets, queued handoff and confirmed key ends.");
+}
 void specs(){
+    keyRestarts();
     repeatedStarts();
     weakEnds();
     {Rig r;r.engine.rules.keys=true;
@@ -221,7 +281,7 @@ void replay(const wchar_t *file,int minimum){
         if(e.kind==Kind::KeyEnd)++keyEnds;
         int before=r.obs.stops;
         const bool wasFinishing=r.engine.due!=0;
-        r.engine.event(e,now,now);
+        if(r.keys.allow(e,now))r.engine.event(e,now,now);
         if(!wasFinishing && r.engine.due && (e.kind==Kind::KeyEnd || e.kind==Kind::RaidEnd))++matchedEnds;
         update(now);update(now);
         if(r.obs.stops>before && e.kind==Kind::Zone)++leaves;

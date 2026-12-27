@@ -152,8 +152,11 @@ class Watcher {
     }
     void run(){
         Tail tail;std::vector<char> buf(256*1024);i64 next=0;
+        LiveKeyFilter keys;
         auto push=[&](const Event &e){
-            if(e.kind!=Kind::Reset && e.stamp<utc()-30000 && (e.kind==Kind::Raid || e.kind==Kind::Key))return;
+            const auto wall=utc();
+            if(e.stamp<wall-30000 && (e.kind==Kind::Raid || e.kind==Kind::Key))return;
+            if(!keys.allow(e,wall))return;
             std::lock_guard<std::mutex> guard(lock);
             // Optional timer events must never crowd out recording boundaries.
             if(e.kind==Kind::Death && queue.size()>=64)return;
