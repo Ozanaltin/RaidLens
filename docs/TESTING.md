@@ -17,11 +17,40 @@ a C++20 compiler. The recorder is simulated. Invalid or unrelated end rows
 must leave the timer running, preserve a queued start and never trigger a
 stop. A subsequent valid end must still honor the configured stop delay.
 
+During one session, the recorder, timer and local history each remember
+the latest raid or key start they saw. The portable tests simulate a log
+rotation by sending the watcher's reset event and replaying the same start
+within 30 seconds. The reset still closes the original segment. A repeat
+must not start another recording, even after a manual stop. A newer start
+for the same encounter must work. This check assumes chronological logs
+and does not persist across process restarts.
+
 For a Windows check, build the development branch as above. In preview
 mode, verify a +20 completion, an early exit and a same-dungeon restart.
 A matching explicit reset (result, level and elapsed time all zero) still
 ends the live segment. A delayed reset can belong to the previous key.
 The offline reviewer leaves that result unresolved without stronger evidence.
+
+To verify duplicate handling, use an isolated portable OBS installation,
+a test scene and a temporary log folder. Keep streaming off. Create an
+empty `WoWCombatLog-A.txt`, enable Mythic raid recording with preview off
+and wait until RaidLens is watching it.
+
+1. Append the following line with the current local date and time and
+   a final newline. Stop the resulting recording manually.
+
+   ```text
+   12/10/2026 22:06:12.486  ENCOUNTER_START,42,"Test Boss",16,20,3004
+   ```
+
+2. Within 30 seconds of the start, copy A to `WoWCombatLog-B.txt` in the
+   same folder. Wait until RaidLens sees B. OBS should stay idle.
+3. Append the same encounter to B with a fresh timestamp. Verify one
+   new recording. End it with a fresh timestamp followed by two spaces
+   and `ENCOUNTER_END,42,"Test Boss",16,20,0,5000` after five seconds.
+4. After the recording stops, replay that second start unchanged in B
+   followed by a new end with result 1. Verify the wipe remains in local
+   history and no third recording starts.
 
 ## Windows beta 0.4.8
 

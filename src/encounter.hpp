@@ -74,6 +74,7 @@ struct Encounter {
 struct Tracker {
     Encounter live;
     KeyExit provisional;
+    StartOrder starts;
     int zoneId=0;
     string zone;
     void event(const Event &e,i64 now,i64 wall){
@@ -96,9 +97,8 @@ struct Tracker {
         }
         if(e.kind==Kind::Death){live.death(e);return;}
         if(e.kind==Kind::Raid || e.kind==Kind::Key){
-            if(e.kind==Kind::Raid && !*tierName(e.difficulty))return;
-            if(e.stamp<wall-30000 || e.stamp>wall+30000)return;
             if(live.present && e.stamp<=live.pull.stamp)return;
+            if(!starts.take(e,wall))return;
             live.start(e,now,wall,zoneId==e.map?zone:"");return;
         }
         if(corrected && live.present && live.pull.stamp==corrected)live.finished=false;

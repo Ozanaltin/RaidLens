@@ -73,7 +73,59 @@ void weakEnds(){
         check(key,string("CHALLENGE_MODE_END,")+fields,"CHALLENGE_MODE_END,587,1,20,3000");
     puts("PASS: invalid or unrelated ends leave recording, timer and queued starts intact.");
 }
+// The watcher can read an overlapping start again while it is still fresh.
+// Stopping, skipping or losing a queued start must not make it new again.
+void repeatedStarts(){
+    for(const auto& start:{raid,key}){
+        const string end=start==raid?endRaid:"CHALLENGE_MODE_END,587,1,20,1000";
+        auto replay=[&](Rig& r,i64 stamp){
+            assert(!r.engine.busy() && !r.engine.waiting && !r.obs.recording);
+            int starts=r.obs.starts,stops=r.obs.stops;
+            r.line(start,0,r.now-stamp);
+            assert(!r.engine.busy() && !r.engine.waiting);
+            assert(r.obs.starts==starts && r.obs.stops==stops);
+            r.line(start,1); // A real repull, even one millisecond later.
+            assert(r.obs.starts==starts+1 && r.obs.recording);
+        };
+        {Rig r;r.engine.rules.keys=true;r.line(start);
+         r.obs.recording=false;r.engine.stopped();replay(r,r.now);}
+        {Rig r;r.engine.rules.keys=true;r.line(start);auto stamp=r.now;
+         r.engine.event(Event{Kind::Reset},r.now,r.now);r.tick();r.engine.stopped();
+         assert(r.obs.stops==1);r.tick(30000);replay(r,stamp);}
+        {Rig r;r.engine.rules.keys=true;r.line(start);auto stamp=r.now;
+         r.line(end);r.tick(5000);r.engine.stopped();replay(r,stamp);}
+        {Rig r;r.engine.rules.keys=true;r.obs.recording=true;r.line(start);
+         assert(!r.obs.starts && !r.obs.stops);r.obs.recording=false;replay(r,r.now);}
+        {Rig r;r.engine.rules.keys=true;r.obs.fail=true;r.line(start);auto stamp=r.now;
+         r.tick(8000);r.obs.fail=false;replay(r,stamp);}
+        {Rig r;r.engine.rules.keys=true;r.line(raid);r.line(start);auto stamp=r.now;
+         assert(r.engine.waiting);r.line(end);assert(!r.engine.waiting);replay(r,stamp);}
+
+        Tracker timer;
+        auto pull=*parse(date+start),done=*parse(date+end);
+        done.stamp+=1000;
+        timer.event(pull,0,pull.stamp);timer.event(done,1000,done.stamp);
+        assert(timer.live.finished);
+        timer.tick(1000+Encounter::linger,1000+Encounter::linger);assert(!timer.live.present);
+        timer.event(pull,22000,pull.stamp+22000);assert(!timer.live.present);
+        pull.stamp+=22001;timer.event(pull,22001,pull.stamp);assert(timer.live.active());
+    }
+    // Changing rules must not backfill an earlier skip or an older overlap.
+    {Rig r;r.engine.rules.keys=true;
+     const string low="CHALLENGE_MODE_START,\"Test\",2813,587,19";
+     r.line(low);r.engine.rules.minimum=19;r.line(low,0);r.line(raid,0,1);
+     assert(!r.obs.starts);r.line(low,1);assert(r.obs.starts==1);}
+    // A non-raid boss or out-of-window row cannot block a valid start.
+    {Rig r;r.line("ENCOUNTER_START,1,\"Test\",8,5,2813");
+     r.line(raid,0,-30001);r.line(raid,0);assert(r.obs.starts==1);}
+    // Recover after a backwards wall-clock step while OBS is idle.
+    {Rig r;r.line(raid);r.obs.recording=false;r.engine.stopped();
+     auto e=*parse(date+raid);e.stamp=r.now-3600000;
+     r.engine.event(e,r.now+1,e.stamp);assert(r.obs.starts==2);}
+    puts("PASS: replayed starts after stop, rotation, completion, skip, failure, queue cancellation and timer expiry.");
+}
 void specs(){
+    repeatedStarts();
     weakEnds();
     {Rig r;r.engine.rules.keys=true;
      r.line("CHALLENGE_MODE_START,\"The Blinding Vale\",2859,584,20,[10,9,147]");

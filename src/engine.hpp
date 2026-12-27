@@ -213,6 +213,21 @@ struct Decoder {
     }
 };
 
+// A rotated log can repeat a start within the live freshness window.
+// Keep the last observed start beyond the lifetime of a recording, timer
+// or history row. A large backwards clock adjustment starts a new window.
+struct StartOrder {
+    i64 latest=0;
+    bool take(const Event& e,i64 wall){
+        if(!e.key() && (e.kind!=Kind::Raid ||
+           std::find(difficulties.begin(),difficulties.end(),e.difficulty)==difficulties.end()))return false;
+        if(e.stamp<wall-30000 || e.stamp>wall+30000)return false;
+        if(e.stamp<=latest && latest<=wall+30000)return false;
+        latest=e.stamp;
+        return true;
+    }
+};
+
 struct Host {
     virtual bool active()=0;
     virtual bool blocked()=0;
@@ -234,6 +249,7 @@ struct Engine {
     State state=State::Idle;
     Event current{};
     KeyExit provisional;
+    StartOrder starts;
     std::optional<Event> waiting;
     string note="No events yet";
     i64 began=0,due=0,sent=0;
@@ -304,10 +320,10 @@ struct Engine {
             }
             return;
         }
-        if(e.stamp<wall-30000 || e.stamp>wall+30000)return;
-        if(e.kind==Kind::Raid && std::find(difficulties.begin(),difficulties.end(),e.difficulty)==difficulties.end())return;
         if(busy() && e.stamp<=current.stamp)return;
         if(waiting && e.stamp<=waiting->stamp)return;
+        // Consume even skipped and queued starts before checking OBS ownership.
+        if(!starts.take(e,wall))return;
         waiting.reset();
         if(busy())finish(now,true);
         if(!accepts(e)){note="Skipped: "+e.title();return;}

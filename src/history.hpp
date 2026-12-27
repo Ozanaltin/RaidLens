@@ -237,6 +237,7 @@ struct History:Ledger {
     i64 nextScan=0,active=0,saveAt=0;
     int activeMap=0,activeKeyId=0;
     KeyExit provisional;
+    StartOrder starts;
     ~History(){shutdown();}
     void init(const wstring &ini){
         if(ini.empty()||!ob.ready)return;
@@ -270,7 +271,7 @@ struct History:Ledger {
             return;
         }
         if(e.kind==Kind::Raid||e.key()){
-            if((!e.key()&&!*tierName(e.difficulty))||std::abs(e.stamp-wall)>30000||e.stamp<=active)return;
+            if(e.stamp<=active || !starts.take(e,wall))return;
             active=e.stamp;activeMap=e.map;activeKeyId=e.key()?e.id:0;nextReport=0;
             if(!lookup(active,eventId(e),eventDiff(e))){
                 rows.push_back({active,0,eventId(e),eventDiff(e),-1,flat(e.name)});touch();

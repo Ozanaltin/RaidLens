@@ -18,6 +18,11 @@ int wmain(int argc,wchar_t** args){
     assert(h.rows.size()==1&&h.rows[0].end==0);
     e.kind=Kind::RaidEnd;e.result=0;e.stamp+=26000;h.track(e,e.stamp);
     assert(h.rows[0].end==e.stamp&&h.rows[0].result==0);
+    // A replay must not reopen a finished pull and overwrite its wipe.
+    Event replay=e;replay.kind=Kind::Raid;replay.stamp-=26000;
+    h.track(replay,e.stamp);assert(!h.active);
+    Event stray=e;stray.result=1;stray.stamp+=1000;h.track(stray,stray.stamp);
+    assert(h.rows.size()==1&&h.rows[0].end==e.stamp&&h.rows[0].result==0);
     auto a=h.rows.front();a.link={"abcdefghijklmnop",12};a.player="Test-Realm";h.merge(a);
     assert(h.rows.size()==1&&h.rows.front().link.fight==12);
     assert(h.report(e.stamp)==a.link&&h.report(e.stamp+91*60000).code.empty());
