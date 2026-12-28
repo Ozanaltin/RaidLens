@@ -115,7 +115,12 @@ int wmain(){
     {
         Scenario s;s.leave();s.send(s.key,s.exitMs+500);
         s.send(s.success,s.exitMs+600);s.checkExit();
-        assert(s.db.rows.size()==2 && s.db.rows[1].result==1 && s.timer.official);
+        assert(s.db.rows.size()==2 && s.db.rows[1].result==-1 && !s.db.rows[1].end);
+        assert(s.timer.active() && s.engine.waiting);
+        s.tick(s.exitMs+600);s.finalize();s.tick(s.exitMs+700);
+        assert(s.host.starts==2 && s.host.recording && !s.engine.due);
+        s.send(s.success,s.exitMs+500+296450);
+        assert(s.db.rows[1].result==1 && s.timer.official && s.engine.current.result==1);
     }
     {
         Scenario s;s.leave();s.send(s.success,s.exitMs+1,KeyExit::window);

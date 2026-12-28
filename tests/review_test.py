@@ -72,6 +72,31 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(row["duration_ms"])
         self.assertEqual(self.rows(HIGH + exit_row + HIGH_END), self.rows(HIGH + HIGH_END))
 
+    def test_late_success_cannot_finish_a_restarted_key(self):
+        first = HIGH.replace("00:03:00", "00:00:00")
+        leave = '1/1/2027 00:02:59.500  ZONE_CHANGE,2694,"Outside",0\n'
+        prefix = first + leave + HIGH
+        for at in ("00:03:00.000", "00:03:00.100", "00:03:20.000"):
+            stale = HIGH_END.replace("00:04:08.000", at).replace("60000", "171550")
+            untimed = stale.replace("2813", "587").replace("171550", "0")
+            with self.subTest(at=at):
+                pending = self.rows(prefix + stale + untimed)
+                self.assertEqual([r["result"] for r in pending], ["Left instance", "Incomplete"])
+                self.assertIsNone(pending[1]["duration_ms"])
+                # A rotated copy may omit the entire previous run.
+                good = HIGH_END.replace("60000", "90000")
+                expected = self.rows(prefix + good)
+                self.assertEqual(expected[1]["duration_ms"], 90000)
+                self.assertEqual(self.combined(prefix + stale + good, HIGH + stale), expected)
+                self.assertEqual(self.combined(HIGH + untimed, prefix + good), expected)
+
+    def test_early_exit_cannot_be_overwritten_by_a_stale_success(self):
+        leave = '1/1/2027 00:03:01.000  ZONE_CHANGE,2694,"Outside",0\n'
+        stale = HIGH_END.replace("00:04:08.000", "00:03:02.000")
+        self.assertEqual(self.rows(HIGH + leave + stale), self.rows(HIGH + leave))
+        reset = stale.replace(",1,20,60000", ",0,20,0")
+        self.assertEqual(self.rows(HIGH + reset)[0]["result"], "Ended")
+
     def test_reset(self):
         reset = "1/1/2027 00:03:01.000  COMBAT_LOG_VERSION,22\n"
         row = self.rows(HIGH + reset + HIGH_END)[0]

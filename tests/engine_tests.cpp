@@ -183,7 +183,50 @@ void keyRestarts(){
     }
     puts("PASS: same-dungeon delayed resets, queued handoff and confirmed key ends.");
 }
+// A success from the previous +20 may arrive after another +20 starts.
+// Use event stamps even if the watcher delivers the row much later.
+void delayedSuccess(){
+    const string stale="CHALLENGE_MODE_END,2813,1,20,288450";
+    const string done="CHALLENGE_MODE_END,587,1,20,90000";
+    for(bool resolved:{false,true}){
+        Rig r;r.engine.rules.keys=true;
+        Tracker timer;
+        auto send=[&](const string& row,i64 ms,i64 age=0){
+            if(!r.line(row,ms,age))return;
+            auto e=*parse(date+row);e.stamp=r.now-age;
+            timer.event(e,r.now,r.now);
+        };
+        send(key,0);
+        if(resolved)send(stale,296450);
+        send("ZONE_CHANGE,2694,Outside,0",resolved?10:296443);
+        r.engine.stopped();
+        send(key,500);
+        auto start=r.now;
+        send(stale,0);
+        send("CHALLENGE_MODE_END,587,1,20,0",100);
+        send(stale,19900);
+        send(stale,5001,24901);
+        assert(r.obs.recording && r.obs.stops==1 && !r.engine.due);
+        assert(!r.engine.current.endTime && timer.live.active());
+        // Two penalties can make official time longer than wall time.
+        send(done,42999);
+        assert(timer.live.official && timer.live.frozenMs==90000);
+        assert(r.engine.current.result==1 && r.engine.current.endTime==start+68000);
+        r.tick(4999);assert(r.obs.recording);
+        r.tick(1);assert(!r.obs.recording && r.obs.stops==2);
+    }
+    Rig r;r.engine.rules.keys=true;
+    r.line(key);r.line(key,296450);
+    r.line(stale,100);r.line(endKey,100);
+    assert(r.engine.waiting && !r.engine.current.endTime);
+    r.engine.stopped();r.tick();
+    assert(r.obs.recording && r.obs.starts==2 && !r.engine.due);
+    r.line("CHALLENGE_MODE_END,587,0,20,0",100);
+    assert(r.engine.current.result==0 && r.engine.due);
+    puts("PASS: late successes leave restarted and queued keys intact, including after a confirmed end.");
+}
 void specs(){
+    delayedSuccess();
     keyRestarts();
     repeatedStarts();
     weakEnds();

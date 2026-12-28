@@ -87,6 +87,10 @@ public:
         if (e.kind == Kind::KeyEnd && (e.map <= 0 || e.level < 2)) return;
         const auto& active = tracker.live;
         if (active.present && e.stamp < active.pull.stamp) return;
+        // An overlapping copy may begin with the restart and omit its
+        // predecessor. Apply the same late-success window to every key
+        // before tracking, including provisional exits.
+        if (active.present && active.key() && KeyExit::earlySuccess(e, active.pull.stamp)) return;
         const bool start = e.key() || (e.kind == Kind::Raid && *tierName(e.difficulty));
         if (start) {
             auto& group = rows[e.stamp];

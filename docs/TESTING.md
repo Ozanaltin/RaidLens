@@ -54,6 +54,33 @@ Append each row with a fresh local timestamp, two spaces and a newline.
    Since the previous key completed, this reset should end the preview.
    Repeat with preview off in a test scene and verify both +20 clips.
 
+### Delayed success after a restart
+
+When consecutive keys share a dungeon and level, a late or duplicate
+success can match both. The live watcher ignores successes stamped
+within the first 20 seconds of the new key, including both endpoints.
+This reuses the late-result window for instance exits. It applies even
+if the previous run already has a result. A penalty can make the
+official time longer than the recording, so comparing those durations
+would reject some valid completions.
+
+Use the same portable OBS setup and fresh timestamps as above.
+
+1. Start a +20 with `CHALLENGE_MODE_START,"Test",2813,587,20`. After
+   68 seconds append `ZONE_CHANGE,2694,"Outside",0`.
+2. Start another identical +20 immediately. One second later append
+   `CHALLENGE_MODE_END,2813,1,20,60000` twice. At ten seconds check
+   that the preview and timer are still running and the new history
+   row has no result.
+3. At 68 seconds into the new key append
+   `CHALLENGE_MODE_END,587,1,20,90000`. Verify a 90-second official
+   time and one stop after the five-second delay. With preview off,
+   check the second clip includes the last seconds of the new run.
+
+This is a bounded safeguard. The watcher remembers the preceding start
+only while running. A later success outside the window can still be
+ambiguous. Check the footage before linking either attempt.
+
 ### Duplicate starts after rotation
 
 To verify duplicate handling, use an isolated portable OBS installation,

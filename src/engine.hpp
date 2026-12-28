@@ -67,6 +67,11 @@ inline bool matchesKeyEnd(const Event& e,int map,int id,int level){
 // one provisional exit, never a pointer into the sortable history vector.
 struct KeyExit {
     static constexpr i64 window=20000;
+    // A previous completion can still be in flight during a restart.
+    // Use log time, not delivery time or the penalty-adjusted key clock.
+    static bool earlySuccess(const Event& e,i64 start){
+        return e.kind==Kind::KeyEnd && e.result==1 && e.stamp>=start && e.stamp-start<=window;
+    }
     i64 start=0,at=0;
     int map=0,id=0,level=0;
     void seal(i64 stamp){if(start==stamp)start=0;}
@@ -234,18 +239,24 @@ struct StartOrder {
 struct LiveKeyFilter {
     StartOrder starts;
     int map=0,id=0,level=0;
-    bool ambiguousReset=false;
+    bool unresolved=false,ambiguousReset=false,repeatedLevel=false;
     bool allow(const Event& e,i64 wall){
         if(e.kind==Kind::KeyEnd){
             if(!map || e.stamp<starts.latest || !matchesKeyEnd(e,map,id,level))return true;
+            if(repeatedLevel && KeyExit::earlySuccess(e,starts.latest))return false;
             // Repeated zero-level resets cannot tell two runs apart.
             if(!e.level && (ambiguousReset || e.stamp==starts.latest))return false;
-            map=0; // A matching end resolves the predecessor for the next start.
+            // Keep the identity even after a confirmed end. Its duplicate
+            // may arrive during the next run, but a fresh reset is valid.
+            unresolved=false;
         }else if(e.key() || e.kind==Kind::Raid){
             auto previous=starts.latest;
             if(!starts.take(e,wall))return true;
-            ambiguousReset=map>0 && e.key() && previous<e.stamp &&
-                           (e.map==map || (e.id>0 && e.id==id));
+            bool same=map>0 && e.key() && previous<e.stamp &&
+                      (e.map==map || (e.id>0 && e.id==id));
+            ambiguousReset=same && unresolved;
+            repeatedLevel=same && e.level==level;
+            unresolved=e.key();
             map=e.key()?e.map:0;id=e.id;level=e.level;
         }
         return true;
