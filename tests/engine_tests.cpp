@@ -7,6 +7,8 @@ using namespace rl;
 struct Sim:Host {
     bool recording=false,locked=false,fail=false,hang=false;
     int starts=0,stops=0;
+    Event saved{};
+    void onEnd(const Event& e)override{saved=e;}
     bool active()override{return recording;}
     bool blocked()override{return locked;}
     void start()override{assert(!recording);++starts;if(!fail)recording=true;}
@@ -225,7 +227,58 @@ void delayedSuccess(){
     assert(r.engine.current.result==0 && r.engine.due);
     puts("PASS: late successes leave restarted and queued keys intact, including after a confirmed end.");
 }
+// OBS may still owe the first stopped callback when a second pull of
+// the same boss starts and ends in a single watcher batch.
+void raidHandoff(){
+    const string kill="ENCOUNTER_END,3492,\"Test\",16,20,1,100";
+    const string exit="ZONE_CHANGE,2694,\"Outside\",0";
+    for(bool knownWipe:{false,true}){
+        for(bool oneBatch:{false,true}){
+            Rig r;r.line(raid);
+            auto first=r.now;
+            if(knownWipe)r.line(endRaid,3004);
+            auto repull=*parse(date+raid);repull.stamp=++r.now;
+            auto end=*parse(date+kill);end.stamp=r.now+100;
+            if(oneBatch)r.now=end.stamp;
+            r.engine.event(repull,r.now,r.now);
+            if(!oneBatch)r.tick(100);
+            assert(r.engine.waiting);
+            r.engine.event(end,r.now,r.now);
+            assert(!r.engine.waiting);
+            r.engine.event(end,r.now,r.now); // duplicate after cancellation
+            r.tick();
+            assert(r.engine.state==State::Stopping);
+            r.engine.stopped();r.tick();
+            assert(r.obs.starts==1 && r.obs.stops==1 && !r.engine.busy());
+            const auto& saved=r.obs.saved;
+            assert(saved.stamp==first && saved.result==(knownWipe?0:-1));
+            assert(saved.endTime==(knownWipe?first+3004:0));
+        }
+    }
+    // An out-of-order exit or end from before the repull cannot cancel
+    // the new recording. A current exit still cancels an unstarted pull.
+    for(bool leave:{false,true}){
+        Rig r;r.line(raid);r.line(raid,60000);
+        auto second=r.now;
+        r.line(exit,10,11);r.line(endRaid,10,21);
+        assert(r.engine.waiting && !r.engine.current.endTime);
+        if(leave)r.line(exit,10);
+        r.engine.stopped();r.tick();
+        assert(!r.obs.saved.endTime && r.obs.saved.result==-1);
+        assert(r.obs.recording==!leave);
+        if(!leave){
+            assert(r.engine.current.stamp==second);
+            r.line(kill,80);r.tick(4999);assert(r.obs.recording);
+            r.tick(1);r.engine.stopped();
+            assert(r.obs.starts==2 && r.obs.stops==2);
+            assert(r.obs.saved.stamp==second && r.obs.saved.result==1);
+            assert(r.obs.saved.endTime==second+100);
+        }
+    }
+    puts("PASS: queued raid results, duplicate ends and stale exits stay with the correct pull.");
+}
 void specs(){
+    raidHandoff();
     delayedSuccess();
     keyRestarts();
     repeatedStarts();

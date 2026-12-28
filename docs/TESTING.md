@@ -25,6 +25,34 @@ must not start another recording, even after a manual stop. A newer start
 for the same encounter must work. This check assumes chronological logs
 and does not persist across process restarts.
 
+### Same-boss repull during an OBS stop
+
+Once another pull starts, the older clip keeps its known result or
+stays unresolved. An end received after the repull cannot fill in a
+missing result for the older clip, even if the end has an older stamp.
+An exit stamped before the repull cannot cancel its queued recording.
+If the new pull finishes before OBS is ready, expect no separate video
+for it. Check the result in history and verify footage before linking it.
+
+The portable engine test checks the actual result passed to the simulated
+recorder's completion callback. For a Windows check, build as above and
+use isolated portable OBS with a test scene, streaming and preview off,
+Mythic raids enabled, OBS output only and a five-second stop delay.
+Watch an empty temporary `WoWCombatLog-A.txt`. Use fresh local timestamps,
+two spaces before each event and a newline after every row.
+
+1. Append `ENCOUNTER_START,42,"Test Boss",16,20,3004`. Wait until OBS
+   is recording. Leave this first pull without an end.
+2. After ten seconds, append the same start with a new timestamp and
+   `ENCOUNTER_END,42,"Test Boss",16,20,1,100` twice in one write.
+   Timestamp both ends 100 ms after the second start. Verify one clip
+   on the first row with no kill, and a kill without a clip on the second.
+3. Repeat with fresh timestamps. In the batch with the second start,
+   replace both ends with `ZONE_CHANGE,2694,"Outside",0` stamped one
+   millisecond **before** that start. Wait for a second recording.
+   After five seconds append a fresh `ENCOUNTER_END,42,"Test Boss",16,20,0,5000`.
+   Verify the second clip stops after the delay and only its row shows a wipe.
+
 ### Same-dungeon restart
 
 A matching reset with zero result, level and elapsed time normally ends

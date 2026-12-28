@@ -329,7 +329,7 @@ struct Engine {
         if(busy() && e.stamp<current.stamp)return;
         if(e.kind==Kind::Zone){
             // Do not treat zone changes within the same dungeon as a boss end.
-            if(waiting && leftInstance(*waiting,e))waiting.reset();
+            if(waiting && e.stamp>=waiting->stamp && leftInstance(*waiting,e))waiting.reset();
             if(busy() && leftInstance(current,e)){
                 if(current.key() && !current.endTime && !due && state!=State::Stopping &&
                    keyDeparture(current.map,current.stamp,e)){
@@ -342,9 +342,10 @@ struct Engine {
         }
         if(e.kind==Kind::RaidEnd || e.kind==Kind::KeyEnd){
             auto ends=[&](const Event &a){
-                if(e.stamp<a.stamp)return false;
-                // Do not attach a queued key's result to the old video.
-                if(a.key())return a.stamp==starts.latest && matchesKeyEnd(e,a.map,a.id,a.level);
+                // Only the newest start can accept a result. The previous
+                // video may still be stopping even after waiting is cleared.
+                if(a.stamp!=starts.latest || e.stamp<a.stamp)return false;
+                if(a.key())return matchesKeyEnd(e,a.map,a.id,a.level);
                 return e.kind==Kind::RaidEnd && e.id==a.id && e.difficulty==a.difficulty;
             };
             if(waiting && ends(*waiting))waiting.reset();
