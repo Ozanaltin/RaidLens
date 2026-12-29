@@ -61,6 +61,28 @@ class ReviewTests(unittest.TestCase):
         rows = self.rows(WIPE + END.replace(",42,", ",99,") + KILL + KILL_END)
         self.assertEqual([r["result"] for r in rows], ["Incomplete", "Kill"])
 
+    def test_delayed_raid_end_after_repull_across_midnight(self):
+        stale = '1/1/2027 00:00:00.000  ENCOUNTER_END,42,"Test, Boss",16,20,0,30000\n'
+        pending = self.rows(WIPE + KILL + stale + stale)
+        self.assertEqual([r["result"] for r in pending], ["Incomplete", "Incomplete"])
+        self.assertIsNone(pending[1]["duration_ms"])
+        expected = self.rows(WIPE + END + KILL + KILL_END)
+        # The rotated copy lacks the previous start and ends mid-row.
+        short = KILL + stale + KILL_END.rstrip()
+        full = WIPE + END + KILL + stale + KILL_END
+        self.assertEqual(self.combined(short, full), expected)
+        self.assertEqual(self.combined(full, short), expected)
+
+    def test_raid_clock_tolerance_and_bad_durations(self):
+        for value in ("17001", "", "bad", "-1", "2147483648"):
+            with self.subTest(value=value):
+                wrong = END.replace("15000", value)
+                self.assertEqual(self.rows(WIPE + wrong), self.rows(WIPE))
+                self.assertEqual(self.rows(WIPE + wrong + END), self.rows(WIPE + END))
+        for suffix, ms in [(",17000", 17000), (",14995", 14995), ("", 15000), (",0", 15000)]:
+            row, = self.rows(WIPE + END.replace(",15000", suffix))
+            self.assertEqual((row["result"], row["duration_ms"]), ("Wipe", ms))
+
     def test_nested_boss_during_key(self):
         boss = '1/1/2027 00:03:08.000  ENCOUNTER_START,66,"Nested",8,5,2813\n'
         self.assertEqual(self.rows(HIGH + boss + HIGH_END), self.rows(HIGH + HIGH_END))

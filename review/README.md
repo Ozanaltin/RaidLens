@@ -188,6 +188,15 @@ Key ends also need a positive matching map or challenge ID and matching level.
 A level-zero reset may belong to a previous key, so the attempt can remain
 incomplete. A zone exit alone does not prove an abandon.
 
+A delayed wipe or kill can arrive after another pull of the same boss.
+The reviewer ignores a raid end if its duration exceeds the time since the
+start by more than two seconds, even in copies missing the previous pull.
+It ignores the entire end row when a duration field is empty, invalid or
+too large to parse. Missing or zero durations use log timestamps. A short
+or untimed stale end can still fit. Check footage before marking. Reopen a saved
+workspace with the new indexer and export a fresh HTML file to apply
+this check. Existing snapshots and their marks stay unchanged.
+
 A rotated file can start with a new key and a delayed success from the
 previous run. The reviewer ignores successes through 20 seconds after
 every key start, even when a file omits the previous key. This also

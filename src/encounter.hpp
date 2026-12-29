@@ -103,7 +103,8 @@ struct Tracker {
         }
         if(corrected && live.present && live.pull.stamp==corrected)live.finished=false;
         if(!live.active())return;
-        if(e.kind==Kind::RaidEnd && !live.key() && e.id==live.pull.id && e.difficulty==live.pull.difficulty)
+        if(e.kind==Kind::RaidEnd && !live.key() && e.id==live.pull.id &&
+           e.difficulty==live.pull.difficulty && raidClockFits(e,live.pull.stamp))
             live.finish(now,e.result==1?"Kill":e.result==0?"Wipe":"Ended",
                         e.durationMs>0?e.durationMs:e.stamp-live.pull.stamp);
         if(live.key() && matchesKeyEnd(e,live.pull.map,live.pull.id,live.pull.level)){

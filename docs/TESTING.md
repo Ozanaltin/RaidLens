@@ -53,6 +53,27 @@ two spaces before each event and a newline after every row.
    After five seconds append a fresh `ENCOUNTER_END,42,"Test Boss",16,20,0,5000`.
    Verify the second clip stops after the delay and only its row shows a wipe.
 
+### Delayed raid result after a repull
+
+Use the portable OBS setup above with the live timer enabled. Start the
+same Mythic boss twice, ten seconds apart, without ending the first pull.
+
+1. In the same write as the second start, append
+   `ENCOUNTER_END,42,"Test Boss",16,20,0,10000` stamped 100 ms after
+   that start. Repeat this end after OBS starts the second recording.
+2. Six seconds into the repull, check that the timer and recording
+   are still running. Neither history row should show a wipe.
+3. At eleven seconds append `ENCOUNTER_END,42,"Test Boss",16,20,1,11000`.
+   Verify a stop five seconds later. Check the second clip includes the
+   kill and only the second history row shows it. The offline index
+   should show `Incomplete` followed by `Kill` with 11,000 ms.
+
+RaidLens ignores a raid result whose duration exceeds the interval
+between log timestamps by more than two seconds. This allowance for
+clock differences is a heuristic. A larger clock jump may leave a real
+result unresolved and the recording running. A short or untimed stale
+result can still fit. Verify footage before linking either attempt.
+
 ### Same-dungeon restart
 
 A matching reset with zero result, level and elapsed time normally ends

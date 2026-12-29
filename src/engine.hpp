@@ -57,6 +57,14 @@ inline bool leftInstance(const Event& run,const Event& e){
     if(run.key())return e.difficulty!=8 && e.difficulty!=23;
     return e.difficulty!=run.difficulty;
 }
+// A delayed raid result can share the new pull's boss and difficulty.
+// Allow two seconds of clock skew. Delivery lag can shorten the reported
+// fight relative to the log interval, so check only the upper bound.
+// Never apply this to a key, whose official time can include penalties.
+inline bool raidClockFits(const Event& end,i64 start){
+    constexpr i64 toleranceMs=2000;
+    return end.stamp>=start && end.durationMs<=end.stamp-start+toleranceMs;
+}
 inline bool matchesKeyEnd(const Event& e,int map,int id,int level){
     if(e.kind!=Kind::KeyEnd || e.map<=0 || (e.map!=map && e.map!=id))return false;
     // Only a parsed, explicit reset may stop a live key without its level.
@@ -157,7 +165,12 @@ inline std::optional<Event> parse(string_view row){
         if(f.size()<5 || (e.id=number(f[1]))<=0 || (e.difficulty=number(f[3]))<0)return {};
         e.size=number(f[4]);
         if(e.kind==Kind::RaidEnd && f.size()>5)e.result=number(f[5]);
-        if(e.kind==Kind::RaidEnd && f.size()>6)e.durationMs=std::max(0,number(f[6]));
+        // An omitted clock can use log time. A corrupt or overflowing
+        // value must not become an untimed result that bypasses the check.
+        if(e.kind==Kind::RaidEnd && f.size()>6){
+            e.durationMs=number(f[6]);
+            if(e.durationMs<0)return {};
+        }
         e.name=f[2]; if(e.kind==Kind::Raid && f.size()>5)e.map=number(f[5]);break;
     case Kind::Key:
         if(f.size()<5 || (e.map=number(f[2]))<=0 || (e.level=number(f[4]))<2)return {};
@@ -236,11 +249,13 @@ struct StartOrder {
 // Filter once before live events fan out to history, timer and recorder.
 // Zone exits, manual stops and rotations can precede the game's key end.
 // Observe starts even below the recording threshold. Never alter the log.
-struct LiveKeyFilter {
+struct LiveEventFilter {
     StartOrder starts;
     int map=0,id=0,level=0;
     bool unresolved=false,ambiguousReset=false,repeatedLevel=false;
     bool allow(const Event& e,i64 wall){
+        // Protect history before dispatch, including after log rotation.
+        if(e.kind==Kind::RaidEnd)return raidClockFits(e,starts.latest);
         if(e.kind==Kind::KeyEnd){
             if(!map || e.stamp<starts.latest || !matchesKeyEnd(e,map,id,level))return true;
             if(repeatedLevel && KeyExit::earlySuccess(e,starts.latest))return false;
@@ -346,7 +361,8 @@ struct Engine {
                 // video may still be stopping even after waiting is cleared.
                 if(a.stamp!=starts.latest || e.stamp<a.stamp)return false;
                 if(a.key())return matchesKeyEnd(e,a.map,a.id,a.level);
-                return e.kind==Kind::RaidEnd && e.id==a.id && e.difficulty==a.difficulty;
+                return e.kind==Kind::RaidEnd && e.id==a.id && e.difficulty==a.difficulty &&
+                       raidClockFits(e,a.stamp);
             };
             if(waiting && ends(*waiting))waiting.reset();
             if(busy() && ends(current)){

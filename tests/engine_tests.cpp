@@ -18,20 +18,20 @@ const string date="12/10/2026 22:06:12.4863  ";
 struct Rig {
     Sim obs;
     Engine engine{obs};
-    LiveKeyFilter keys;
+    LiveEventFilter filter;
     i64 now=timestamp(date),last=now;
     Rig(){engine.rules={true,false,false,8,20,5};}
     void tick(i64 ms=0){now+=ms;engine.tick(now,now,last);}
     bool line(string text,i64 delay=1000,i64 age=0){
         auto e=parse(date+text);assert(e);last=now+=delay;
         e->stamp=now-age;
-        bool allowed=keys.allow(*e,now);
+        bool allowed=filter.allow(*e,now);
         if(allowed)engine.event(*e,now,now);
         tick();return allowed;
     }
 };
 const string raid="ENCOUNTER_START,3492,\"Ula'tek\",16,20,3004";
-const string endRaid="ENCOUNTER_END,3492,\"Ula'tek\",16,20,0,3004";
+const string endRaid="ENCOUNTER_END,3492,\"Ula'tek\",16,20,0,1000";
 const string key="CHALLENGE_MODE_START,\"Murder Row\",2813,587,20,[10,9,147]";
 const string endKey="CHALLENGE_MODE_END,2813,0,0,0,0";
 // A damaged but newline-terminated end must not cut the video, freeze
@@ -69,7 +69,7 @@ void weakEnds(){
         live.tick(4999);assert(live.obs.recording);
         live.tick(1);assert(live.obs.stops==1 && !live.obs.recording);
     };
-    for(auto suffix:{"",",",",bad",",2",",9,12000"})
+    for(auto suffix:{"",",",",bad",",2",",9,12000",",1,",",0,bad",",1,-1",",0,2147483648"})
         check(raid,string("ENCOUNTER_END,3492,\"Test\",16,20")+suffix,
               "ENCOUNTER_END,3492,\"Test\",16,20,1,11000");
     for(auto fields:{"2813","2813,0","2813,1","2813,0,","2813,0,0","2813,0,0,bad",
@@ -277,7 +277,48 @@ void raidHandoff(){
     }
     puts("PASS: queued raid results, duplicate ends and stale exits stay with the correct pull.");
 }
+// A previous result can be stamped after the next start. It must not
+// cancel the queued clip or cut short an already recording repull.
+void delayedRaidEnd(){
+    for(int result:{0,1}){
+        Rig r;
+        r.line(raid);r.line(raid,60000);
+        auto second=r.now;
+        auto stale=*parse(date+endRaid);
+        stale.stamp=second+100;stale.durationMs=60000;stale.result=result;
+        assert(r.engine.waiting);
+        auto pull=*r.engine.waiting;
+        Tracker timer;
+        timer.event(pull,second,second);
+        // Simulate delayed delivery. Wall time alone would admit the row.
+        auto late=second+61000;
+        assert(!r.filter.allow(stale,late));
+        // Also check consumers directly, without the watcher.
+        timer.event(stale,late,late);
+        assert(timer.live.active());
+        r.engine.event(stale,second+100,second+100);
+        assert(r.engine.waiting && !r.engine.current.endTime);
+        r.engine.stopped();r.tick(100);
+        assert(r.obs.saved.result==-1 && r.obs.starts==2);
+        r.engine.event(stale,r.now,r.now);
+        r.tick(5000);
+        assert(r.obs.recording && !r.engine.due && !r.engine.current.endTime);
+
+        auto good=stale;good.stamp=second+11000;good.durationMs=11000;
+        good.result=1-result;
+        assert(r.filter.allow(good,late));
+        timer.event(good,late,late);
+        assert(timer.live.frozenMs==11000 && timer.live.result==(result?"Wipe":"Kill"));
+        r.tick(5900);r.engine.event(good,r.now,r.now);
+        r.tick(4999);assert(r.obs.recording);
+        r.tick(1);r.engine.stopped();
+        assert(r.obs.stops==2 && r.obs.saved.stamp==second);
+        assert(r.obs.saved.result==good.result && r.obs.saved.endTime==good.stamp);
+    }
+    puts("PASS: delayed raid clocks cannot close queued or live repulls.");
+}
 void specs(){
+    delayedRaidEnd();
     raidHandoff();
     delayedSuccess();
     keyRestarts();
@@ -306,7 +347,7 @@ void specs(){
         Rig r;r.engine.rules.mask=15;
         r.line("ENCOUNTER_START,3492,\"Boss, A\","+std::to_string(d)+",20,3004");
         assert(r.obs.recording);
-        r.line("ENCOUNTER_END,3492,\"Boss\","+std::to_string(d)+",20,1,3004");
+        r.line("ENCOUNTER_END,3492,\"Boss\","+std::to_string(d)+",20,1,3004",3004);
         r.tick(4999);assert(r.obs.recording);r.tick(1);
         assert(!r.obs.recording && r.obs.starts==1 && r.obs.stops==1);
     }
@@ -377,7 +418,7 @@ void replay(const wchar_t *file,int minimum){
         if(e.kind==Kind::KeyEnd)++keyEnds;
         int before=r.obs.stops;
         const bool wasFinishing=r.engine.due!=0;
-        if(r.keys.allow(e,now))r.engine.event(e,now,now);
+        if(r.filter.allow(e,now))r.engine.event(e,now,now);
         if(!wasFinishing && r.engine.due && (e.kind==Kind::KeyEnd || e.kind==Kind::RaidEnd))++matchedEnds;
         update(now);update(now);
         if(r.obs.stops>before && e.kind==Kind::Zone)++leaves;

@@ -26,7 +26,7 @@ struct Scenario {
     wstring status;
     TestHost host{settings,exporter,status};
     Engine engine{host};
-    LiveKeyFilter keys;
+    LiveEventFilter filter;
     History& db=host.history;
     Encounter& timer=host.tracker.live;
     const i64 start=timestamp("12/15/2026 00:18:37.3773");
@@ -37,7 +37,7 @@ struct Scenario {
         auto event=parse("12/15/2026 00:18:37.3773  "+line);assert(event);
         event->stamp=start+ms;
         auto now=ms+delay+1,wall=event->stamp+delay;
-        if(!keys.allow(*event,wall))return;
+        if(!filter.allow(*event,wall))return;
         db.track(*event,wall);
         host.tracker.event(*event,now,wall);
         engine.event(*event,now,wall);
