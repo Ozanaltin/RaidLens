@@ -25,6 +25,35 @@ must not start another recording, even after a manual stop. A newer start
 for the same encounter must work. This check assumes chronological logs
 and does not persist across process restarts.
 
+### Manual recording during a stop
+
+The portable suite simulates a manual start during audio setup, a change
+of output before a stop or retry, and OBS going idle for one poll while
+the stopped callback is delayed. Once idle is observed, a later recording
+must never receive the old stop retry. A continuously active, unchanged
+output still gets at most three stop requests, six seconds apart.
+
+On Windows, build as above and use isolated portable OBS with streaming
+off, a test scene, default audio, OBS output only, MKV with unique names
+and file splitting off. Enable Mythic raids, disable preview and set the
+stop delay to zero. Watch an empty temporary `WoWCombatLog-A.txt`. Give
+each row a fresh local timestamp, two spaces before the event and a newline.
+
+1. Append `ENCOUNTER_START,42,"Test Boss",16,20,3004`. After five seconds
+   append `ENCOUNTER_END,42,"Test Boss",16,20,0,5000`.
+2. As soon as OBS permits, start a manual recording. Append another start
+   and end five seconds apart. Wait 20 seconds. Verify the manual recording
+   continues, then stop it yourself. Check neither pull links to that file.
+3. Repeat the pull without manual intervention. Verify one automatic
+   recording starts and stops, and play the corresponding history entry.
+
+RaidLens releases control if it detects a file change or cannot recheck
+a previously known path at stop time. This can leave a split recording
+running. Check OBS and stop it manually if needed. A replacement can still
+be indistinguishable if OBS never supplies a path or reuses one without
+an observed idle gap or stop notification. The manual check cannot force
+callback timing. Verify the originals before linking clips.
+
 ### Same-boss repull during an OBS stop
 
 Once another pull starts, the older clip keeps its known result or

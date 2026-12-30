@@ -281,6 +281,7 @@ struct LiveEventFilter {
 struct Host {
     virtual bool active()=0;
     virtual bool blocked()=0;
+    virtual bool outputChanged(bool /*beforeStop*/){return false;}
     virtual bool paused(){return false;}
     virtual string prepare(){return {};}
     virtual void cancelStart(){}
@@ -310,11 +311,12 @@ struct Engine {
         return recording()?std::max<i64>(0,(pauseStart?pauseStart:now)-confirmed-pausedMs):0;
     }
     int attempts=0;
+    bool sawIdle=false;
     bool busy()const{return state!=State::Idle;}
     bool accepts(const Event &e)const{
         return rules.enabled && (e.key()?rules.key(e.level):rules.raid(e.difficulty));
     }
-    void clear(){confirmed=pauseStart=pausedMs=0;state=State::Idle;due=0;sent=0;attempts=0;provisional={};}
+    void clear(){confirmed=pauseStart=pausedMs=0;state=State::Idle;due=0;sent=0;attempts=0;sawIdle=false;provisional={};}
     void begin(const Event &e,i64 now){
         if(!accepts(e))return;
         current=e; began=now; due=0;
@@ -322,6 +324,8 @@ struct Engine {
         if(host.blocked()){note="Skipped: legacy helper enabled";return;}
         if(host.active()){note="Skipped: OBS already recording";return;}
         if(auto reason=host.prepare();!reason.empty()){note=reason;return;}
+        // Audio preparation can take time. Do not claim an intervening start.
+        if(host.active()){host.cancelStart();note="Skipped: OBS already recording";return;}
         state=State::Starting;
         note="Starting: "+e.title();
         host.onBegin(current);
@@ -390,6 +394,17 @@ struct Engine {
             note=(state==State::Stopping?"Finished: ":"OBS stopped: ")+current.title();clear();
         }
     }
+    void checkOutput(i64 now,bool stop){
+        // OBS may have switched files between polls, without a stopped
+        // callback yet. A split and a manual takeover are both ambiguous.
+        if(host.outputChanged(stop)){
+            stopped();
+            note="Check OBS: recording path changed.";
+        }else if(stop){
+            state=State::Stopping;sent=now;++attempts;host.stop();
+            if(state==State::Stopping)sawIdle=!host.active();
+        }
+    }
     void tick(i64 now,i64 wall,i64 lastData){
         if(state==State::Starting){
             if(host.active()){confirmed=now;pauseStart=pausedMs=0;state=State::Live;note="Recording: "+current.title();}
@@ -403,17 +418,19 @@ struct Engine {
         }
         if(busy() && !due && (now-lastData>420000 || now-began>(current.key()?10800000:1800000)))
             finish(now,true);
-        if(due && now>=due){
-            if(state==State::Preview){note="Preview ended: "+current.title();clear();}
-            else if(state==State::Live){
-                state=State::Stopping; sent=now;attempts=1;host.stop();
+        if(state==State::Preview && due && now>=due){note="Preview ended: "+current.title();clear();}
+        if(state==State::Live)checkOutput(now,due && now>=due);
+        else if(state==State::Stopping){
+            // Wait for the callback, but never reclaim a recording after
+            // observing idle, even if OBS reuses the very same filename.
+            if(sawIdle || !host.active()){
+                sawIdle=true;
+                if(now-sent>=500)stopped();
+            }else{
+                bool overdue=now-sent>=6000;
+                if(overdue && attempts>=3)note="Check OBS: stop unconfirmed";
+                checkOutput(now,overdue && attempts<3);
             }
-        }
-        if(state==State::Stopping){
-            // Let the OBS stopped notification arrive before a fast repull.
-            if(!host.active()){if(now-sent>=500)stopped();}
-            else if(now-sent>=6000 && attempts<3){sent=now;++attempts;host.stop();}
-            else if(now-sent>=6000)note="Check OBS: stop unconfirmed";
         }
         if(!busy() && waiting){
             Event e=*waiting;waiting.reset();

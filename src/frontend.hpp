@@ -45,6 +45,15 @@ struct Frontend:Host {
         }
         return live;
     }
+    bool outputChanged(bool beforeStop)override{
+        // Recheck at the point of stopping, even inside the one-second
+        // metadata polling interval. Keep a mismatch for onEnd as well.
+        if(beforeStop && own && !split && !own->source.empty() && api.recordOutput){
+            OutputRef output{api.recordOutput()};
+            if(!sameFile(own->source,output.path()))split=true;
+        }
+        return own && split;
+    }
     bool paused()override{return api.paused && api.paused();}
     bool blocked()override{return legacyRunning();}
     void folderDetected(const wstring& folder){

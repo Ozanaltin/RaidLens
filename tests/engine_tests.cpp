@@ -317,7 +317,65 @@ void delayedRaidEnd(){
     }
     puts("PASS: delayed raid clocks cannot close queued or live repulls.");
 }
+// A stopped callback can lag behind a replacement recording. A queued
+// pull must also respect the manual recording during this handoff.
+void recordingOwnership(){
+    struct Setup:Sim {
+        int cancels=0;
+        string prepare()override{recording=true;return {};}
+        void cancelStart()override{++cancels;}
+    } setup;
+    Engine e{setup};e.rules={true,false,false,8,20,5};
+    auto pull=parse(date+raid);assert(pull);
+    e.event(*pull,1,pull->stamp);e.tick(9000,pull->stamp,9000);
+    assert(!e.busy() && setup.recording && setup.cancels==1 && !setup.starts && !setup.stops);
+
+    for(int retry:{0,1,2})for(bool queued:{false,true})for(int lag:{0,125,499}){
+        Rig r;r.obs.hang=retry || lag;
+        r.line(raid);auto stamp=r.engine.current.stamp;
+        if(queued)r.line(raid);
+        else{r.line(endRaid);r.tick(5000);}
+        for(int i=1;i<=retry;++i){
+            r.obs.hang=i<retry || lag;
+            r.tick(6000);
+        }
+        if(lag){r.obs.recording=false;r.tick(lag);}
+        r.obs.recording=true; // New manual file, possibly with the same path.
+        r.tick(500-lag-1);assert(r.engine.state==State::Stopping);
+        r.tick(1);assert(!r.engine.busy() && !r.engine.waiting);
+        r.tick(18000);r.engine.stopped(); // Late notification.
+        assert(r.obs.recording && r.obs.stops==retry+1 && r.obs.starts==1);
+        assert(r.obs.saved.stamp==stamp && r.obs.saved.result==(queued?-1:0));
+        r.obs.recording=false;r.obs.hang=true;
+        r.line(raid);r.line(endRaid);r.tick(5000);r.tick(6000);
+        assert(r.obs.starts==2 && r.obs.stops==retry+3); // New pull can retry.
+    }
+
+    struct Output:Sim {
+        bool changed=false;
+        int checks=0,ends=0;
+        bool outputChanged(bool beforeStop)override{
+            if(beforeStop)++checks;
+            return changed && beforeStop;
+        }
+        void onEnd(const Event&)override{++ends;}
+    };
+    for(int previousStops:{0,1,2}){
+        Output obs;obs.hang=true;
+        Engine engine{obs};engine.rules=e.rules;
+        engine.event(*pull,1,pull->stamp);engine.tick(1,pull->stamp,1);
+        engine.disarm(2);
+        for(int i=0;i<previousStops;++i)engine.tick(2+i*6000,pull->stamp,2);
+        obs.changed=true; // Between the last metadata poll and the stop.
+        engine.tick(2+previousStops*6000,pull->stamp,2);
+        assert(!engine.busy() && obs.recording && obs.stops==previousStops);
+        engine.stopped();
+        assert(obs.ends==1 && obs.checks==previousStops+1);
+    }
+    puts("PASS: manual starts during setup, output changes, idle gaps and delayed stop callbacks.");
+}
 void specs(){
+    recordingOwnership();
     delayedRaidEnd();
     raidHandoff();
     delayedSuccess();
