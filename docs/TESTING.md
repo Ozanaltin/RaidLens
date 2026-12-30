@@ -54,6 +54,29 @@ be indistinguishable if OBS never supplies a path or reuses one without
 an observed idle gap or stop notification. The manual check cannot force
 callback timing. Verify the originals before linking clips.
 
+### Stop notifications between pulls
+
+The portable tests inject duplicate notifications during cleanup of the
+first clip, setup of the next clip, the start request and the final
+output check before a stop or retry. A notification already pending at
+the last pre-start activity check cannot finish the next pull. If OBS
+is recording at that check, RaidLens cancels the start.
+
+For a Windows check, use the portable OBS setup above. Start a Mythic
+pull and append a second start for the same boss ten seconds later,
+without ending the first. Confirm that OBS starts a new recording.
+Five seconds into that recording append the wipe row from step 1 above
+with a fresh timestamp. Verify two separate clips in history, with the
+wipe only on the second. Repeat with a manual stop and immediate manual
+restart during the second pull. The wipe must leave manual output alone.
+
+A stop notice first received after the final activity check has no clip
+identifier. If OBS is still active, RaidLens gives up control and warns
+you to check OBS. This can leave an automatic recording running. Inspect
+the file before linking it and stop OBS recording manually if needed.
+The final check and the OBS command are separate calls. The Windows
+exercise cannot force a specific callback order.
+
 ### Same-boss repull during an OBS stop
 
 Once another pull starts, the older clip keeps its known result or

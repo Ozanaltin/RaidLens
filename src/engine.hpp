@@ -2,6 +2,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -312,6 +313,16 @@ struct Engine {
     }
     int attempts=0;
     bool sawIdle=false;
+    // Only the flag crosses threads. Keep finalization on the dock thread.
+    std::atomic_bool stopPending{false};
+    void notifyStopped(){stopPending=true;}
+    bool processStopped(){
+        if(!stopPending.exchange(false))return false;
+        bool owned=recording() || state==State::Starting;
+        stopped();
+        if(owned && host.active())note="Check OBS: recording still active.";
+        return true;
+    }
     bool busy()const{return state!=State::Idle;}
     bool accepts(const Event &e)const{
         return rules.enabled && (e.key()?rules.key(e.level):rules.raid(e.difficulty));
@@ -329,6 +340,12 @@ struct Engine {
         state=State::Starting;
         note="Starting: "+e.title();
         host.onBegin(current);
+        // An old stop may have arrived during fallback, cleanup or setup.
+        // Clear it before the request, never after a synchronous callback.
+        stopPending=false;
+        if(host.active()){
+            host.cancelStart();clear();note="Skipped: OBS already recording";return;
+        }
         host.start();
     }
     void finish(i64 now,bool immediate=false){
@@ -401,11 +418,16 @@ struct Engine {
             stopped();
             note="Check OBS: recording path changed.";
         }else if(stop){
+            // A manual restart can reuse the path while we check it.
+            // Give a stop notification priority over every stop or retry.
+            if(processStopped())return;
             state=State::Stopping;sent=now;++attempts;host.stop();
             if(state==State::Stopping)sawIdle=!host.active();
         }
     }
     void tick(i64 now,i64 wall,i64 lastData){
+        // The dock may have drained a batch of log events since its poll.
+        processStopped();
         if(state==State::Starting){
             if(host.active()){confirmed=now;pauseStart=pausedMs=0;state=State::Live;note="Recording: "+current.title();}
             else if(now-began>=8000){host.cancelStart();note="Start failed. Check OBS output.";clear();}

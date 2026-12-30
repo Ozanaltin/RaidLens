@@ -374,7 +374,69 @@ void recordingOwnership(){
     }
     puts("PASS: manual starts during setup, output changes, idle gaps and delayed stop callbacks.");
 }
+// Inject notifications at precise points within a single dock pulse.
+// A stop queued before the new request belongs to an older recording.
+// A stop from inside start() or later must still protect manual output.
+void stopNotifications(){
+    enum Phase {Cleanup,Setup,Begin,Manual,Request,FirstStop,Retry};
+    struct Recorder:Sim {
+        Engine engine{*this};
+        Phase phase;
+        int ends=0,cancels=0;
+        explicit Recorder(Phase p):phase(p){engine.rules={true,false,true,15,20,0};}
+        void notify(){engine.notifyStopped();engine.notifyStopped();}
+        void onEnd(const Event& e)override{
+            Sim::onEnd(e);
+            if(++ends==1 && phase==Cleanup)notify();
+        }
+        string prepare()override{if(starts==1 && phase==Setup)notify();return {};}
+        void onBegin(const Event&)override{
+            if(starts==1 && (phase==Begin || phase==Manual)){
+                notify();recording=phase==Manual;
+            }
+        }
+        void cancelStart()override{++cancels;}
+        void start()override{Sim::start();if(starts==2 && phase==Request)notify();}
+        bool outputChanged(bool stopping)override{
+            // The replacement looks identical, even on the final path check.
+            if(stopping && starts==2 && ((phase==FirstStop && stops==1) ||
+               (phase==Retry && stops==2)))notify();
+            return false;
+        }
+    };
+    for(auto phase:{Cleanup,Setup,Begin,Manual,Request,FirstStop,Retry}){
+        Recorder obs(phase);
+        auto& engine=obs.engine;
+        auto first=*parse(date+raid),second=*parse(date+key);
+        auto end=*parse(date+"CHALLENGE_MODE_END,587,1,20,60000");
+        second.stamp+=1000;end.stamp=second.stamp+68000;
+        auto pulse=[&](i64 now){engine.processStopped();engine.tick(now,now,now);};
+        engine.event(first,first.stamp,first.stamp);pulse(first.stamp);
+        engine.event(second,second.stamp,second.stamp);pulse(second.stamp);
+        assert(engine.waiting && obs.stops==1 && !obs.recording);
+        pulse(second.stamp+500); // No callback yet. Fall back and try the queued start.
+        pulse(second.stamp+625);
+        if(phase==Manual){
+            assert(obs.cancels==1 && obs.starts==1 && obs.ends==1 && !engine.busy() && obs.recording);
+            continue;
+        }
+        assert(obs.starts==2 && obs.recording);
+        if(phase!=Request)assert(engine.state==State::Live && obs.ends==1 && obs.saved.stamp==first.stamp);
+        obs.hang=phase==Retry;
+        engine.event(end,end.stamp,end.stamp);pulse(end.stamp);
+        obs.hang=false;pulse(end.stamp+6000);
+        assert(!engine.busy() && obs.ends==2 && obs.saved.stamp==second.stamp);
+        if(phase==Request || phase==FirstStop || phase==Retry){
+            assert(obs.recording && obs.stops==(phase==Retry?2:1));
+            assert(engine.note=="Check OBS: recording still active.");
+        }else{
+            assert(!obs.recording && obs.stops==2 && obs.saved.result==1 && obs.saved.endTime==end.stamp);
+        }
+    }
+    puts("PASS: queued stop notifications, new recording requests and manual restarts.");
+}
 void specs(){
+    stopNotifications();
     recordingOwnership();
     delayedRaidEnd();
     raidHandoff();

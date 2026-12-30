@@ -15,7 +15,7 @@ std::atomic_bool exiting{false};
 void eventCallback(int kind,void* ptr){
     // OBS 33 public obs_frontend_event enum.
     auto d=static_cast<Dock*>(ptr);
-    if(kind==7)d->ended=true; // OBS_FRONTEND_EVENT_RECORDING_STOPPED
+    if(kind==7)d->engine.notifyStopped(); // OBS_FRONTEND_EVENT_RECORDING_STOPPED
     if(kind==15 && !exiting)hotkey.loadProfile(); // OBS_FRONTEND_EVENT_PROFILE_CHANGED
     if(kind==17){exiting=true;d->closing=true;hotkey.remove();d->front.close();} // OBS_FRONTEND_EVENT_EXIT
 }

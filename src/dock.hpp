@@ -75,7 +75,6 @@ struct Dock {
     bool conflict=false,choosing=false;
     std::atomic_bool closing{false};
     i64 check=0,flash=0;
-    std::atomic_bool ended{false};
     string previous;
     State oldState=State::Idle;
     FileState oldFile=FileState::Off;
@@ -521,7 +520,7 @@ struct Dock {
         if(dirty)redraw();
 
         auto now=mono(),wall=utc();
-        if(ended.exchange(false))engine.stopped();
+        engine.processStopped();
         if(engine.rules.enabled && now>=check){
             check=now+2000;bool prev=conflict; conflict=legacyRunning();
             if(prev!=conflict)redraw();
