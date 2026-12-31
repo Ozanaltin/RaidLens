@@ -2,6 +2,7 @@
 #pragma once
 #include "bridge.hpp"
 #include "encounter.hpp"
+#include <tuple>
 namespace rl {
 struct Link {
     string code; int fight=0;
@@ -191,13 +192,30 @@ struct Ledger {
         });
     }
     void read(const fs::path& path){
+        // The dock loads this file before its first paint. Saved rows are
+        // chronological, so a new maximum needs no search or index entry.
+        i64 newest=0;
+        for(const auto& row:rows)newest=std::max(newest,row.start);
+        std::set<std::tuple<i64,int,int>> seen;
+        size_t indexed=0;
+        auto duplicate=[&](const Attempt& a){
+            if(a.start>newest){newest=a.start;return false;}
+            // Preserve lookup's wildcard semantics for zero fields.
+            if(!a.id||!a.diff)return lookup(a.start,a.id,a.diff)!=nullptr;
+            // Only index accepted rows, including any from a previous read.
+            while(indexed<rows.size()){
+                const auto& row=rows[indexed++];
+                seen.emplace(row.start,row.id,row.diff);
+            }
+            return seen.contains({a.start,a.id,a.diff});
+        };
         std::ifstream f(path,std::ios::binary);string line;
         while(getline(f,line)){
             std::istringstream in(line);Attempt a;string mov;
             if(!(in>>a.start>>a.end>>a.id>>a.diff>>a.result>>a.manual>>a.ambiguous
                 >>std::quoted(a.name)>>std::quoted(a.player)>>std::quoted(a.link.code)>>a.link.fight
                 >>std::quoted(a.phase)>>std::quoted(a.pct)>>std::quoted(mov)))continue;
-            if(a.start<1000000000000LL||a.start>4000000000000LL||lookup(a.start,a.id,a.diff))continue;
+            if(a.start<1000000000000LL||a.start>4000000000000LL||duplicate(a))continue;
             if(!a.link.valid())a.link={};
             a.movie=wide(mov);
             string source;

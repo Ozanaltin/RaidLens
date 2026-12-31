@@ -10,6 +10,39 @@ Install an LLVM-MinGW C++20 compiler with the Clang integrated assembler, Python
 
 Pass `-Compiler` with the full path to your LLVM-MinGW clang++.exe if needed. A build without `-ObsBin` runs only the six standalone checks. Use the full suite for a release. The build writes to `build` and `dist`. It never installs the plugin or starts a public stream.
 
+### Local history startup check
+
+The OBS dock reads `attempts-v1.txt` before its first paint. Increasing
+timestamps skip duplicate searches. For repeated or older timestamps
+the reader builds a temporary index of accepted attempts. A duplicate
+keeps the first row's result and clip paths. Different encounter IDs
+or difficulties can share a timestamp. A zero ID or difficulty retains
+the previous wildcard lookup, which can still be slow on damaged files.
+
+To test this step alone on Windows, use PowerShell from the project root
+with LLVM-MinGW on PATH. This mode runs without OBS or real recordings.
+Use a new temporary directory so existing builds stay intact.
+
+```powershell
+$work = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+clang++ --target=x86_64-w64-mingw32 -std=c++20 -static -O2 -D_WIN32_WINNT=0x0A00 tests/history_load.cpp -o "$work\history_load.exe" -lgdiplus -lgdi32 -lole32 -lshell32 -luuid -lcomctl32 -luser32 -lwinhttp -lbcrypt
+if ($LASTEXITCODE) { throw "History test build failed" }
+& "$work\history_load.exe"
+```
+
+Expect a PASS for truncated, conflicting and unordered rows read twice,
+then five timings for 421 through 40,000 synthetic attempts. The test
+generates a temporary history with one pull per minute and a kill every
+421 pulls. Each median covers seven fresh ledgers reading the same file,
+including ordering and counts. Compare builds on the same machine.
+These warm reads exclude fixture generation, process launch and OBS.
+
+For actual startup timing, keep automation off and compare the same
+isolated portable OBS profile and synthetic history across builds. Keep
+the dock visible. Use the OBS log timestamps for launch, the RaidLens
+dock load message and the first "Dock content painted" message. Record
+whether the window responds to input. Test cold and warm launches separately.
+
 ## Portable recording checks
 
 From the repository root on Linux, run `python3 tests/run_portable.py` with
