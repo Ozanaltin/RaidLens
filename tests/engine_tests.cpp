@@ -410,7 +410,7 @@ void stopNotifications(){
         auto first=*parse(date+raid),second=*parse(date+key);
         auto end=*parse(date+"CHALLENGE_MODE_END,587,1,20,60000");
         second.stamp+=1000;end.stamp=second.stamp+68000;
-        auto pulse=[&](i64 now){engine.processStopped();engine.tick(now,now,now);};
+        auto pulse=[&](i64 now){engine.beforeEvents();engine.tick(now,now,now);};
         engine.event(first,first.stamp,first.stamp);pulse(first.stamp);
         engine.event(second,second.stamp,second.stamp);pulse(second.stamp);
         assert(engine.waiting && obs.stops==1 && !obs.recording);
@@ -435,7 +435,81 @@ void stopNotifications(){
     }
     puts("PASS: queued stop notifications, new recording requests and manual restarts.");
 }
+// A failed request has no output identity. At the deadline OBS could
+// be showing a manual recording or a very late automatic start.
+void startTimeout(){
+    struct Delayed:Sim {
+        int cancels=0,ends=0;
+        void start()override{assert(!recording);++starts;}
+        void cancelStart()override{++cancels;}
+        void onEnd(const Event& e)override{Sim::onEnd(e);++ends;}
+    };
+    for(int delay:{7999,8000,8125})for(bool queued:{false,true})
+    for(bool active:{false,true})for(bool pending:{false,true}){
+        Delayed obs;
+        Engine engine{obs};engine.rules={true,false,true,15,20,0};
+        auto first=*parse(date+raid),second=*parse(date+key),end=*parse(date+endRaid);
+        second.stamp+=1000;end.stamp+=1000;
+        auto pulse=[&](i64 ms){
+            engine.beforeEvents();
+            engine.tick(ms,first.stamp+ms,ms);
+        };
+        engine.event(first,0,first.stamp);pulse(0);
+        engine.event(queued?second:end,1000,second.stamp);pulse(7998);
+        assert(engine.state==State::Starting && bool(engine.waiting)==queued);
+        obs.recording=active;
+        if(pending)engine.notifyStopped();
+        pulse(delay);
+        if(delay<8000 && pending){
+            // A timely stop still releases an idle recorder for the queued key.
+            bool next=queued && !active;
+            assert(obs.ends==1 && !obs.cancels && !obs.stops && obs.recording==active);
+            assert(obs.starts==1+int(next) && engine.state==(next?State::Starting:State::Idle));
+            continue;
+        }
+        if(delay<8000){
+            assert(!obs.cancels && !obs.ends && obs.starts==1);
+            assert(active ? engine.state==State::Stopping && obs.stops==1 :
+                            engine.state==State::Starting && !obs.stops);
+            continue;
+        }
+        assert(!engine.busy() && !engine.waiting && !engine.recordingMs(delay));
+        assert(obs.recording==active && obs.cancels==1 && !obs.ends && !obs.stops);
+        assert(engine.note.find("Check OBS")!=string::npos);
+        obs.recording=true; // Even a file first seen on the next poll is off limits.
+        pulse(delay+125);
+        engine.event(second,delay+250,first.stamp+delay+250);
+        engine.disarm(delay+250);pulse(delay+250);
+        assert(obs.recording && obs.starts==1 && !obs.stops && !engine.busy());
+        obs.recording=false;engine.notifyStopped();pulse(delay+500);
+        assert(!obs.ends && obs.cancels==1);
+        engine.rules.enabled=true;
+        second.stamp=first.stamp+delay+1000;
+        engine.event(second,delay+1000,second.stamp);
+        obs.recording=true;pulse(delay+1100);
+        assert(obs.starts==2 && engine.state==State::Live);
+        engine.disarm(delay+1200);pulse(delay+1200);pulse(delay+1700);
+        assert(obs.stops==1 && obs.ends==1 && obs.saved.stamp==second.stamp);
+    }
+    // Setup precedes the request. A blocking start can consume its
+    // whole budget even though the dock is still on the same pulse.
+    static i64 clockMs;
+    for(int blocked:{7999,8000}){
+        Delayed obs;
+        Engine engine{obs,[]{return clockMs;}};engine.rules={true,false,true,15,20,0};
+        auto first=*parse(date+raid);
+        clockMs=12000;
+        engine.event(first,100,first.stamp);
+        clockMs+=blocked;obs.recording=true;
+        engine.tick(100,first.stamp,100);
+        assert(blocked<8000 ? engine.state==State::Live && engine.confirmed==clockMs :
+                              !engine.busy() && obs.cancels==1);
+        assert(obs.recording && !obs.stops && !obs.ends);
+    }
+    puts("PASS: OBS start deadline, queued pulls, late output and recovery.");
+}
 void specs(){
+    startTimeout();
     stopNotifications();
     recordingOwnership();
     delayedRaidEnd();

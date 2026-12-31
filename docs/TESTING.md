@@ -54,6 +54,39 @@ be indistinguishable if OBS never supplies a path or reuses one without
 an observed idle gap or stop notification. The manual check cannot force
 callback timing. Verify the originals before linking clips.
 
+### Unconfirmed recording starts
+
+RaidLens needs to see OBS recording **before eight seconds** have elapsed
+from the start request. This uses the monotonic clock, including time
+inside the OBS call. If the first active poll is at or after the deadline,
+RaidLens leaves the output alone. It cancels local setup, drops any queued
+pull and does not link a video. A new pull can request recording again
+when OBS is idle. Log history and the encounter timer continue independently.
+
+The portable tests simulate first observations at 7,999, 8,000 and 8,125 ms,
+including a queued key, a stopped notification and recovery. They also
+simulate a slow dock pulse. The deadline cannot identify a manual start
+inside the eight-second window or distinguish an old request that first
+takes effect during a later one.
+
+For a Windows check, use the isolated portable OBS setup above.
+
+1. With a working output, append the Mythic start and wipe from the
+   manual recording check. Verify one playable clip.
+2. In the disposable profile only, select a nonexistent output folder
+   if OBS permits it. Append a fresh start. Dismiss any error and wait
+   ten seconds. If OBS stays idle without sending a stopped event,
+   expect a timeout warning. An immediate stop event can end the request
+   earlier. Check that the new history row has no video.
+3. Restore the working folder. Start a manual recording, append the
+   wipe and wait ten seconds. Confirm the recording continues and the
+   row stays unlinked. Stop it manually and repeat step 1 with fresh
+   timestamps to check recovery.
+
+A genuine slow start can leave OBS recording after the warning. Inspect
+OBS and stop the recording manually if needed. Keep the original file.
+The Windows exercise cannot force the precise timeout or callback order.
+
 ### Stop notifications between pulls
 
 The portable tests inject duplicate notifications during cleanup of the

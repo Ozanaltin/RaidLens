@@ -65,7 +65,7 @@ struct Dock {
     Exporter worker;
     wstring notice;
     Frontend front{settings,worker,notice};
-    Engine engine{front};
+    Engine engine{front,mono};
     Encoding encoding=Encoding::Idle;
     i64 nextEncoder=0;
     bool finding=false;
@@ -520,7 +520,7 @@ struct Dock {
         if(dirty)redraw();
 
         auto now=mono(),wall=utc();
-        engine.processStopped();
+        engine.beforeEvents();
         if(engine.rules.enabled && now>=check){
             check=now+2000;bool prev=conflict; conflict=legacyRunning();
             if(prev!=conflict)redraw();

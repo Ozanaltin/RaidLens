@@ -296,7 +296,10 @@ struct Host {
 enum class State {Idle,Preview,Starting,Live,Stopping};
 struct Engine {
     Host &host;
-    explicit Engine(Host &h):host(h){}
+    // The dock can spend time in setup or OBS calls within a single
+    // pulse. Portable replay uses the supplied tick times instead.
+    i64 (*readClock)();
+    explicit Engine(Host &h,i64 (*clock)()=nullptr):host(h),readClock(clock){}
     Rules rules;
     State state=State::Idle;
     Event current{};
@@ -316,6 +319,10 @@ struct Engine {
     // Only the flag crosses threads. Keep finalization on the dock thread.
     std::atomic_bool stopPending{false};
     void notifyStopped(){stopPending=true;}
+    void beforeEvents(){
+        // Resolve unconfirmed starts at tick, after checking the deadline.
+        if(state!=State::Starting)processStopped();
+    }
     bool processStopped(){
         if(!stopPending.exchange(false))return false;
         bool owned=recording() || state==State::Starting;
@@ -346,6 +353,7 @@ struct Engine {
         if(host.active()){
             host.cancelStart();clear();note="Skipped: OBS already recording";return;
         }
+        if(readClock)began=readClock();
         host.start();
     }
     void finish(i64 now,bool immediate=false){
@@ -426,11 +434,20 @@ struct Engine {
         }
     }
     void tick(i64 now,i64 wall,i64 lastData){
+        if(state==State::Starting){
+            if(readClock)now=readClock();
+            // Late activity cannot prove which request started the file.
+            // Do not issue a second request that could claim it either.
+            if(now-began>=8000){
+                waiting.reset();clear();host.cancelStart();
+                note="Start timed out. Check OBS.";
+                return;
+            }
+        }
         // The dock may have drained a batch of log events since its poll.
         processStopped();
-        if(state==State::Starting){
-            if(host.active()){confirmed=now;pauseStart=pausedMs=0;state=State::Live;note="Recording: "+current.title();}
-            else if(now-began>=8000){host.cancelStart();note="Start failed. Check OBS output.";clear();}
+        if(state==State::Starting && host.active()){
+            confirmed=now;pauseStart=pausedMs=0;state=State::Live;note="Recording: "+current.title();
         }
         if(state==State::Live && !host.active())stopped();
         if(state==State::Live){

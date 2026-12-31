@@ -23,7 +23,10 @@ struct Frontend:Host {
         try{auto reason=audio.begin(studio);if(!reason.empty())studio.note=wide(reason);return reason;}
         catch(...){audio.restore();return "Audio setup failed. Review sources.";}
     }
-    void cancelStart()override{audio.restore();own.reset();}
+    void cancelStart()override{
+        if(own)status=L"Start unconfirmed - check OBS";
+        audio.restore();own.reset();
+    }
     void close(){history.shutdown();if(audio.bit)audio.restore(false);}
     i64 nextCheck=0;
     Frontend(Settings &s,Exporter &w,wstring &note):prefs(s),worker(w),status(note){}
