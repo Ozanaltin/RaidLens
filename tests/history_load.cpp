@@ -56,11 +56,79 @@ static void checkRecordingIdentity(){
     puts("PASS: same-time raids and keys, delayed videos, duplicate and conflicting callbacks.");
 }
 
-// No OBS runtime, video files or user history needed.
+static void checkReusedPaths(const fs::path& folder){
+    constexpr i64 t=1800000000000LL;
+    Event raid{Kind::Raid,t,42,16,0,3004,"Test Boss"};
+    Event key{Kind::Key,t+60000,587,0,20,2813,"Dungeon"};
+    auto file=folder/"reused.txt";
+    auto clip=folder/"clip.mkv",copy=folder/"copy.mp4";
+    std::ofstream(clip)<<"one";std::ofstream(copy)<<"two";
+    auto path=clip.wstring(),alternate=copy.wstring();
+    auto alias=folder.generic_wstring()+L"/sub/../CLIP.MKV";
+
+    for(int fields:{Attempt::ReusedMovie,Attempt::ReusedOriginal,Attempt::ReusedBoth}){
+        History db;
+        db.track(raid,t);
+        assert(db.onFile(raid,path)&&db.onFile(raid,alias));
+        auto first=db.currentRow();
+        if(fields==Attempt::ReusedMovie)first->original=alternate;
+        if(fields==Attempt::ReusedOriginal)first->movie=alternate;
+        db.track(key,key.stamp);
+        db.dirty=false;
+        assert(!db.onFile(key,alias)&&db.dirty);
+        assert(db.currentRow()->movie.empty()&&db.currentRow()->original.empty());
+        assert(!db.onFile(key,path)&&!db.onFile(raid,path));
+        assert(!db.savedFor(key)&&db.savedFor(raid)==(fields!=Attempt::ReusedBoth));
+        assert(db.write(file));
+        History restored;restored.read(file);
+        auto old=restored.exact(t,42,16);
+        assert(old&&old->reused==fields&&old->movie==(fields==Attempt::ReusedOriginal?alternate:path));
+        assert(old->original==(fields==Attempt::ReusedMovie?alternate:path));
+        auto choice=restored.reviewClip(*old);
+        assert(choice.conflict&&choice.file==(fields==Attempt::ReusedBoth?wstring{}:alternate));
+        assert(restored.savedFor(raid)==(fields!=Attempt::ReusedBoth));
+        assert(restored.exact(key.stamp,-20,8)->movie.empty());
+        assert(fs::remove(file));
+    }
+    // A saved identity is not a fresh callback even if the path matches.
+    {
+        History db;db.track(raid,t);assert(db.onFile(raid,path)&&db.write(file));
+        History restart;restart.read(file);restart.track(raid,t);
+        assert(!restart.onFile(raid,path)&&restart.rows.front().playback().empty());
+        assert(fs::remove(file));
+    }
+    // Older ledgers can contain duplicates before the first live event.
+    {
+        History db;db.track(raid,t);assert(db.onFile(raid,path));
+        db.track(key,key.stamp);
+        db.currentRow()->original=folder.generic_wstring()+L"/CLIP.mkv";
+        assert(db.write(file));
+        Ledger old;old.read(file);
+        for(auto& row:old.rows){
+            auto choice=old.reviewClip(row);
+            assert(choice.conflict&&choice.file.empty());
+        }
+        assert(fs::remove(file));
+    }
+    // Same filename in a different folder is independent. A late callback
+    // for the older pull cannot claim the newer pull's output.
+    {
+        History db;db.track(raid,t);db.track(key,key.stamp);
+        assert(db.onFile(key,path)&&!db.onFile(raid,alias));
+        assert(db.onFile(raid,(folder/"elsewhere"/"clip.mkv").wstring()));
+        assert(!db.savedFor(key)&&db.savedFor(raid)==1);
+    }
+    assert(fs::file_size(clip)==3&&fs::file_size(copy)==3);
+    assert(fs::remove(clip)&&fs::remove(copy));
+    puts("PASS: reused output paths, independent copies, delayed callbacks and restart.");
+}
+
+// Only temporary placeholder files. No OBS runtime or user history needed.
 int main(){
     checkRecordingIdentity();
     auto folder=fs::temp_directory_path()/("raidlens-"+uuid());
     if(!fs::create_directory(folder))throw std::runtime_error("Cannot create history test folder");
+    checkReusedPaths(folder);
     auto file=folder/"attempts-v1.txt";
     {
         std::ofstream out(file,std::ios::binary);

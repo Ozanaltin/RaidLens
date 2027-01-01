@@ -268,8 +268,9 @@ void clickPage(int id){
         banner(settings.archonDir.empty()?L"Choose the Archon replay folder first":L"Checking for new matches...");
     }else if(r.action==OpenRow){
         auto a=db.exact(r.stamp,r.encounterId,r.difficulty);if(!a)return;
-        bool available=!a->playback().empty();
-        const wchar_t* playText=available?L"Play recording":
+        auto clip=db.reviewClip(*a);
+        bool available=!clip.file.empty();
+        const wchar_t* playText=available?L"Play recording":clip.conflict?L"Recording path reused":
             (a->movie.empty()&&a->original.empty()?L"No recording saved":L"Recording file missing");
         auto which=menu({{a->link.valid()?1:0,L"Open log"},{a->link.valid()?2:0,L"Copy link"},
             {available?3:0,playText},{archive::originalMKV(*a)?5:0,L"Convert to Archon..."},{4,L"Paste fight link from clipboard"}});
@@ -277,9 +278,11 @@ void clickPage(int id){
         if(which==1)openLog(a->link,false);
         if(which==2)banner(copyText(hwnd,wide(a->link.url()))?L"Fight link copied":L"Clipboard unavailable");
         if(which==3){
-            auto file=a->playback();
-            if(file.empty())banner(L"Recording file missing");
-            else if(!launch(hwnd,file))banner(L"Could not open video player");
+            auto current=db.reviewClip(*a);
+            if(current.file.empty()&&current.conflict)banner(L"Recording path reused");
+            else if(current.file.empty())banner(L"Recording file missing");
+            else if(current.file!=clip.file)banner(L"Recording changed - select again");
+            else if(!launch(hwnd,current.file))banner(L"Could not open video player");
         }
         if(which==5){openConverter(r.stamp);return;}
         if(which==4){

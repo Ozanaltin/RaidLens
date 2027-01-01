@@ -69,9 +69,14 @@ struct Attempt {
     bool localStart=false;
     i64 session=0;int pull=0;
     wstring original;
-    wstring playback()const{
-        if(playable(movie))return movie;
-        return playable(original)?original:wstring{};
+    // A later OBS output can replace the bytes behind a saved path.
+    // Keep the history strings intact, including any independent copy.
+    enum { ReusedMovie=1, ReusedOriginal=2, ReusedBoth=ReusedMovie|ReusedOriginal };
+    int reused=0;
+    wstring playback(int shared=0)const{
+        int blocked=reused|shared;
+        if(!(blocked&ReusedMovie)&&playable(movie))return movie;
+        return !(blocked&ReusedOriginal)&&playable(original)?original:wstring{};
     }
     string title()const{return (diff==8?"M+"+to_string(-id):string(tierName(diff)))+" "+name;}
     wstring stamp(bool day=false)const{
@@ -118,6 +123,29 @@ inline std::optional<Attempt> archonAttempt(const fs::path& folder){
     }
     return a;
 }
+// Compare Windows path spellings without probing historical files.
+// Only the selected playback candidate needs a filesystem check.
+struct RecordingPath {
+    wstring value;
+    static wstring normalize(wstring s){
+        std::replace(s.begin(),s.end(),L'\\',L'/');
+        if(s.starts_with(L"//?/")&&s.size()>5&&s[5]==L':')s.erase(0,4);
+        if(s.find(L"//")!=s.npos||s.find(L"/.")!=s.npos)
+            return fs::path(s).lexically_normal().generic_wstring();
+        return s;
+    }
+    explicit RecordingPath(const wstring& path):value(normalize(path)){}
+    bool matches(const wstring& path)const{
+        if(value.empty()||path.empty())return false;
+        auto other=normalize(path);
+        return CompareStringOrdinal(value.c_str(),-1,other.c_str(),-1,TRUE)==CSTR_EQUAL;
+    }
+    int claims(const Attempt& row)const{
+        bool movie=matches(row.movie);
+        bool original=row.original==row.movie?movie:matches(row.original);
+        return (movie?Attempt::ReusedMovie:0)|(original?Attempt::ReusedOriginal:0);
+    }
+};
 struct Ledger {
     std::vector<Attempt> rows;
     // Rebuild with the ledger, never from a paint or clock callback.
@@ -145,7 +173,8 @@ struct Ledger {
             auto& [last,session]=sessions[r.player];
             if(!last || r.start-last>90*60000LL)session=r.start;
             last=std::max(r.start,r.end);r.session=session;r.pull=++count[r.group()];
-            bool saved=!r.movie.empty()||!r.original.empty();
+            bool saved=(!r.movie.empty()&&!(r.reused&Attempt::ReusedMovie))||
+                       (!r.original.empty()&&!(r.reused&Attempt::ReusedOriginal));
             if(r.diff==8){if(saved)++dungeonSaves[r.name];continue;}
             auto key=std::make_pair(r.id,r.diff);
             if(saved)++raidSaves[key];
@@ -171,6 +200,21 @@ struct Ledger {
             match=&r;
         }
         return match;
+    }
+    // Older histories can already contain duplicate paths. Check only
+    // the selected row, outside startup, paint and timer callbacks.
+    struct Clip {wstring file;bool conflict;};
+    Clip reviewClip(const Attempt& a)const{
+        auto shared=[&](const wstring& file){
+            if(file.empty())return false;
+            RecordingPath path(file);
+            for(const auto& row:rows)if(&row!=&a&&path.claims(row))return true;
+            return false;
+        };
+        bool movie=shared(a.movie);
+        bool original=a.original==a.movie?movie:shared(a.original);
+        int blocked=(movie?Attempt::ReusedMovie:0)|(original?Attempt::ReusedOriginal:0);
+        return {a.playback(blocked),bool(a.reused||blocked)};
     }
     bool attach(Attempt& r,const Link& l,bool manual=false){
         if(!l.valid())return false;
@@ -199,9 +243,13 @@ struct Ledger {
     }
     bool write(const fs::path &p)const{
         return atomicWrite(p,[&](auto &out){
-            for(auto &a:rows)out<<a.start<<' '<<a.end<<' '<<a.id<<' '<<a.diff<<' '<<a.result<<' '<<a.manual<<' '<<a.ambiguous<<' '
-             <<std::quoted(flat(a.name))<<' '<<std::quoted(flat(a.player))<<' '<<std::quoted(a.link.code)<<' '<<a.link.fight<<' '
-             <<std::quoted(flat(a.phase))<<' '<<std::quoted(a.pct)<<' '<<std::quoted(utf8(a.movie))<<' '<<std::quoted(utf8(a.original))<<'\n';
+            for(auto &a:rows){
+                out<<a.start<<' '<<a.end<<' '<<a.id<<' '<<a.diff<<' '<<a.result<<' '<<a.manual<<' '<<a.ambiguous<<' '
+                   <<std::quoted(flat(a.name))<<' '<<std::quoted(flat(a.player))<<' '<<std::quoted(a.link.code)<<' '<<a.link.fight<<' '
+                   <<std::quoted(flat(a.phase))<<' '<<std::quoted(a.pct)<<' '<<std::quoted(utf8(a.movie))<<' '<<std::quoted(utf8(a.original));
+                if(a.reused)out<<" reused="<<a.reused;
+                out<<'\n';
+            }
         });
     }
     void read(const fs::path& path){
@@ -232,8 +280,16 @@ struct Ledger {
             if(!a.link.valid())a.link={};
             a.movie=wide(mov);
             string source;
-            if(in>>std::quoted(source))a.original=wide(source);
-            else if(fs::path(a.movie).extension()==L".mkv")a.original=a.movie;
+            if(in>>std::quoted(source)){
+                a.original=wide(source);
+                // Older rows end at the original. An invalid reuse mask
+                // cannot safely identify which of the two paths to trust.
+                string marker;
+                if(in>>marker&&marker.starts_with("reused=")){
+                    int bits=number(marker.substr(7));
+                    a.reused=bits>0&&bits<=Attempt::ReusedBoth?bits:Attempt::ReusedBoth;
+                }
+            }else if(fs::path(a.movie).extension()==L".mkv")a.original=a.movie;
             rows.emplace_back(std::move(a));
         }
         order();
@@ -332,8 +388,22 @@ struct History:Ledger {
         if((start.kind!=Kind::Raid&&!start.key())||path.empty()||start.name.empty())return false;
         auto a=exact(start.stamp,eventId(start),eventDiff(start));
         // Keys store the level in the ID field. Check the dungeon name too.
-        if(!a||!a->localStart||a->ambiguous||a->name!=flat(start.name))return false;
-        if(!a->original.empty()||!a->movie.empty())return a->original==path;
+        bool fresh=a&&a->localStart&&!a->ambiguous&&a->name==flat(start.name);
+        RecordingPath output(path);
+        bool collision=false,changed=false;
+        for(auto& other:rows){
+            if(fresh && &other==a)continue;
+            int bits=output.claims(other);
+            if(!bits)continue;
+            collision=true;
+            if(bits&~other.reused){other.reused|=bits;changed=true;}
+        }
+        // Rejecting the new link alone would still let an older pull play
+        // the new bytes. Persist the warning even for a replay after restart.
+        if(changed)touch();
+        if(collision||!fresh)return false;
+        if(!a->original.empty()||!a->movie.empty())
+            return !(a->reused&Attempt::ReusedOriginal)&&output.matches(a->original);
         a->original=a->movie=path;touch();nextScan=0;
         return true;
     }

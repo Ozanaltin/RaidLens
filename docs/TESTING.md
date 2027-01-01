@@ -30,7 +30,7 @@ if ($LASTEXITCODE) { throw "History test build failed" }
 & "$work\history_load.exe"
 ```
 
-Expect two PASS lines for recording identity and repeated history reads,
+Expect three PASS lines for recording identity, path reuse and history reads,
 then five timings for 421 through 40,000 synthetic attempts. The test
 generates a temporary history with one pull per minute and a kill every
 421 pulls. Each median covers seven fresh ledgers reading the same file,
@@ -69,6 +69,32 @@ forward slashes. Do not replace an existing history file.
 Reopen OBS. In **Attempt history → Encounter & session**, select each
 entry and use **Play recording**. Expect a Mythic wipe with the raid clip
 and a completed +20 with the key clip. Repeat after restarting OBS.
+
+### Reused recording paths
+
+Use unique output names in OBS and leave overwriting off. If a completed
+recording uses another attempt's path, RaidLens leaves the new clip
+unlinked. The older attempt keeps its paths and result, but playback skips
+the suspect path even after restart. A separate, unshared copy can still
+play. The history check uses two temporary placeholder files to exercise
+both path fields, delayed callbacks and a save and reload.
+
+To test the menu without overwriting footage, repeat the two-row check
+above in a **new disposable profile**. Use the same local path for all
+four placeholders, varying capitalization and slash direction between
+rows. Double backslashes in quoted paths. Both menus should disable
+playback and show **Recording path reused**. Exit OBS and change only the
+last field of the raid row to a second, distinct clip. Reopen OBS.
+The raid should play that second clip. The key should remain blocked.
+
+The dock compares path spellings locally, including case, separators and
+dot segments. It cannot detect hard links, junctions, short-name aliases
+or files replaced outside a confirmed stop. For live collisions the older
+row gains an optional trailing `reused=` mask (1 for video, 2 for original,
+3 for both) in `attempts-v1.txt`. Old builds ignore and can drop this
+warning on save. Pre-existing duplicate paths are checked at selection
+time, so historical saved counts may still include them. No clip is
+renamed, moved or deleted by these checks.
 
 ## Portable recording checks
 
