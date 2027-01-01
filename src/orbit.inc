@@ -66,7 +66,7 @@ Reading readingAt(i64 now)const{
     bool test=demo.example.present&&!engine.busy();
     auto& db=front.history;
     out.title=wide(e->name);
-    auto pull=test?8:db.pullFor(e->stamp);
+    auto pull=test?8:db.pullFor(*e);
     int count=test?(e->key()?12:27):db.savedFor(*e);
     out.subtitle=e->key()?L"Mythic +"+std::to_wstring(e->level):
         wide(tierName(e->difficulty))+L"   \u00b7   Pull #"+std::to_wstring(pull);

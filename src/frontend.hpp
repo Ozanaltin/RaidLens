@@ -94,8 +94,9 @@ struct Frontend:Host {
             std::error_code ec;
             auto bytes=fs::file_size(j.source,ec);
             if(ec||!bytes){status=L"Recording missing or empty";return;}
-            history.onFile(e.stamp,j.source);
+            bool linked=history.onFile(e,j.source);
             if(j.dir.empty()&&!j.pendingFolder){
+                if(!linked){status=L"History match uncertain - OBS original kept";return;}
                 status=j.archon?L"No Archon folder - OBS original kept":L"Saved in OBS only - no Archon replay";
                 if(api.log)api.log(300,"[RaidLens] No export for %lld: %s",(long long)e.stamp,utf8(status).c_str());
                 return;

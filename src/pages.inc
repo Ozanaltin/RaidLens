@@ -4,6 +4,7 @@ enum Action {Back=1000,ChooseScene,DefaultAudio,CoverToggle,CoverLock,GroupMenu,
              Current,Recent,ConvertOpen,ConvertAll,ConvertMarked,ScanAgain,CancelExport,MarkOriginal,ReviewOriginal,Section,Description,Message};
 struct Row {
     int action,y,h;wstring name,detail;string key;bool checked=false;int color=muted;i64 stamp=0;
+    int encounterId=0,difficulty=0;
     bool input()const{return action<Section;}
 };
 std::vector<Row> rows;
@@ -15,7 +16,7 @@ bool modal=false;
 int fullHeight()const{return page?pageHeight:height;}
 void banner(const wstring& s){msg=s;msgUntil=mono()+5500;redraw();}
 wstring infoLine(const Attempt& a)const{
-    auto suffix=a.result==1?(a.diff==8?L"Complete":L"Kill"):a.result==0?(a.diff==8?L"Ended":L"Wipe"):a.start==front.history.active?L"In progress":L"Incomplete";
+    auto suffix=a.result==1?(a.diff==8?L"Complete":L"Kill"):a.result==0?(a.diff==8?L"Ended":L"Wipe"):front.history.isActive(a)?L"In progress":L"Incomplete";
     wstring d=suffix;
     if(!a.phase.empty())d+=L"   "+wide(a.phase);
     if(!a.pct.empty())d+=L"   "+wide(a.pct);
@@ -121,6 +122,7 @@ void buildRows(){
                 wstring right=a->link.valid()?L"Log":a->ambiguous?L"Check":L"Pending";
                 push(OpenRow,50,L"#"+std::to_wstring(a->pull)+L"    "+a->stamp()+L"    "+duration,
                     right,utf8(infoLine(*a)),false,a->link.valid()?violet:amber,a->start);
+                rows.back().encounterId=a->id;rows.back().difficulty=a->diff;
             }
         }
     }
@@ -265,13 +267,13 @@ void clickPage(int id){
         db.rescan();
         banner(settings.archonDir.empty()?L"Choose the Archon replay folder first":L"Checking for new matches...");
     }else if(r.action==OpenRow){
-        auto a=db.lookup(r.stamp);if(!a)return;
+        auto a=db.exact(r.stamp,r.encounterId,r.difficulty);if(!a)return;
         bool available=!a->playback().empty();
         const wchar_t* playText=available?L"Play recording":
             (a->movie.empty()&&a->original.empty()?L"No recording saved":L"Recording file missing");
         auto which=menu({{a->link.valid()?1:0,L"Open log"},{a->link.valid()?2:0,L"Copy link"},
             {available?3:0,playText},{archive::originalMKV(*a)?5:0,L"Convert to Archon..."},{4,L"Paste fight link from clipboard"}});
-        a=db.lookup(r.stamp);if(!a)return;
+        a=db.exact(r.stamp,r.encounterId,r.difficulty);if(!a)return;
         if(which==1)openLog(a->link,false);
         if(which==2)banner(copyText(hwnd,wide(a->link.url()))?L"Fight link copied":L"Clipboard unavailable");
         if(which==3){

@@ -36,9 +36,9 @@ static void test(){
     excluded.movie=L"other-difficulty.mkv";h.rows.push_back(excluded);
     excluded.start-=200000;excluded.diff=8;excluded.id=-20;excluded.name="Other instance";h.rows.push_back(excluded);
     h.track(raid,t);h.track(raid,t);
-    assert(h.pullFor(t)==8&&h.savedFor(raid)==27&&h.savedFor(key)==12);
+    assert(h.pullFor(raid)==8&&h.savedFor(raid)==27&&h.savedFor(key)==12);
     h.merge({t,0,3492,15,-1,"Ula'tek","Example-Realm"});h.touch();
-    assert(h.pullFor(t)==8);
+    assert(h.pullFor(raid)==8);
     e.current=raid;e.began=now-1700;e.state=State::Starting;e.rules.enabled=true;
     d.refreshClock(now,true);
     assert(d.showing&&d.readingAt(now).mode==L"STARTING"&&d.readingAt(now).clock==L"--:--");
@@ -66,7 +66,7 @@ static void test(){
     assert(fs::create_directory(dir));
     auto mkv=fs::absolute(dir/L"original.mkv"),mp4=fs::absolute(dir/L"export.mp4");
     std::ofstream(mkv)<<"original";std::ofstream(mp4)<<"export";
-    h.onFile(t,mkv.wstring());h.onFile(t,mkv.wstring());
+    assert(h.onFile(raid,mkv.wstring()));assert(h.onFile(raid,mkv.wstring()));
     assert(h.savedFor(raid)==28);
     auto copy=*h.lookup(t);copy.movie=mp4.wstring();copy.original.clear();
     h.merge(copy);h.merge(copy);h.touch();assert(h.savedFor(raid)==28);
@@ -81,7 +81,7 @@ static void test(){
     std::ofstream(mkv)<<"original";
     Ledger restored;restored.read(dir/L"history.txt");
     assert(restored.lookup(t)->playback()==mkv&&restored.savedFor(raid)==28);
-    assert(restored.pullFor(t)==8&&restored.savedFor(key)==12);
+    assert(restored.pullFor(raid)==8&&restored.savedFor(key)==12);
     std::ofstream(dir/L"legacy.txt")<<t<<" 0 3492 15 0 1 0 \"Ula'tek\" \"Sample\" \"abcdefghijklmnop\" 9 \"\" \"\" \"first.mkv\"\n";
     Ledger legacy;legacy.read(dir/L"legacy.txt");
     assert(legacy.savedFor(raid)==1&&legacy.lookup(t)->manual&&legacy.lookup(t)->link.fight==9);

@@ -65,6 +65,8 @@ struct Attempt {
     string name,player;Link link;string phase,pct;
     wstring movie;
     bool manual=false,ambiguous=false;
+    // Only a newly observed start can accept a live clip. Never persisted.
+    bool localStart=false;
     i64 session=0;int pull=0;
     wstring original;
     wstring playback()const{
@@ -121,7 +123,8 @@ struct Ledger {
     // Rebuild with the ledger, never from a paint or clock callback.
     std::map<std::pair<int,int>,int> raidSaves;
     std::map<string,int> dungeonSaves;
-    std::map<i64,int> pulls;
+    using Identity=std::tuple<i64,int,int>; // start, encounter ID (negative key level), difficulty
+    std::map<Identity,int> pulls;
     int savedFor(const Event& e)const{
         if(e.key()){
             auto i=dungeonSaves.find(flat(e.name));
@@ -130,8 +133,8 @@ struct Ledger {
         auto i=raidSaves.find({e.id,e.difficulty});
         return i==raidSaves.end()?0:i->second;
     }
-    int pullFor(i64 stamp)const{
-        auto i=pulls.find(stamp);return i==pulls.end()?1:i->second;
+    int pullFor(const Event& e)const{
+        auto i=pulls.find({e.stamp,e.id,e.difficulty});return i==pulls.end()?1:i->second;
     }
     void order(){
         raidSaves.clear();dungeonSaves.clear();pulls.clear();
@@ -151,13 +154,23 @@ struct Ledger {
             int number=r.pull;
             if(r.player.empty()&&!r.end&&previous.first&&r.start-previous.first<=90*60000LL)
                 number=previous.second+1;
-            pulls[r.start]=number;
+            pulls[{r.start,r.id,r.diff}]=number;
             previous={std::max(r.start,r.end),number};
         }
     }
     Attempt* lookup(i64 t,int id=0,int diff=0){
         for(auto &r:rows)if(r.start==t&&(!id||id==r.id)&&(!diff||r.diff==diff))return &r;
         return nullptr;
+    }
+    // UI and recorder callbacks may run after rows have been reordered.
+    // Never fall back to wildcard lookup or choose between exact ties.
+    Attempt* exact(i64 stamp,int id,int diff){
+        Attempt* match=nullptr;
+        for(auto& r:rows)if(r.start==stamp&&r.id==id&&r.diff==diff){
+            if(match)return nullptr;
+            match=&r;
+        }
+        return match;
     }
     bool attach(Attempt& r,const Link& l,bool manual=false){
         if(!l.valid())return false;
@@ -196,7 +209,7 @@ struct Ledger {
         // chronological, so a new maximum needs no search or index entry.
         i64 newest=0;
         for(const auto& row:rows)newest=std::max(newest,row.start);
-        std::set<std::tuple<i64,int,int>> seen;
+        std::set<Identity> seen;
         size_t indexed=0;
         auto duplicate=[&](const Attempt& a){
             if(a.start>newest){newest=a.start;return false;}
@@ -253,7 +266,11 @@ struct History:Ledger {
     void rescan(){std::lock_guard g(lock);urgent=true;nextScan=nextReport=0;}
     std::optional<Ledger> snapshot;fs::path file;
     i64 nextScan=0,active=0,saveAt=0;
-    int activeMap=0,activeKeyId=0;
+    int activeMap=0,activeKeyId=0,activeId=0,activeDiff=0;
+    bool isActive(const Attempt& a)const{
+        return active && a.start==active && a.id==activeId && a.diff==activeDiff;
+    }
+    Attempt* currentRow(){return active?exact(active,activeId,activeDiff):nullptr;}
     KeyExit provisional;
     StartOrder starts;
     ~History(){shutdown();}
@@ -272,14 +289,14 @@ struct History:Ledger {
     void track(const Event& e,i64 wall){
         if(e.kind==Kind::Death)return;
         if(auto start=provisional.confirmation(e,wall)){
-            if(auto a=lookup(start,-e.level,8)){
+            if(auto a=exact(start,-e.level,8)){
                 a->end=e.stamp;a->result=1;touch();nextScan=0;
             }
             return;
         }
         if(e.kind==Kind::Reset||e.kind==Kind::Zone){
             if(e.kind==Kind::Reset)active=0;
-            else if(auto a=lookup(active);a&&e.stamp>=active){
+            else if(auto a=currentRow();a&&e.stamp>=active){
                 if(a->diff==8&&keyDeparture(activeMap,active,e)){
                     provisional={active,e.stamp,activeMap,activeKeyId,-a->id};
                     a->end=e.stamp;a->result=0;active=0;touch();nextScan=0;
@@ -290,13 +307,18 @@ struct History:Ledger {
         }
         if(e.kind==Kind::Raid||e.key()){
             if(e.stamp<=active || !starts.take(e,wall))return;
-            active=e.stamp;activeMap=e.map;activeKeyId=e.key()?e.id:0;nextReport=0;
-            if(!lookup(active,eventId(e),eventDiff(e))){
-                rows.push_back({active,0,eventId(e),eventDiff(e),-1,flat(e.name)});touch();
+            // Replayed starts after restart cannot prove that an existing
+            // row belongs to this recording, even if it has no clip yet.
+            activeId=eventId(e);activeDiff=eventDiff(e);
+            if(auto prior=lookup(e.stamp,activeId,activeDiff)){
+                prior->localStart=false;active=0;return;
             }
+            active=e.stamp;activeMap=e.map;activeKeyId=e.key()?e.id:0;nextReport=0;
+            rows.push_back({active,0,activeId,activeDiff,-1,flat(e.name)});
+            rows.back().localStart=true;touch();
             return;
         }
-        auto r=lookup(active);if(!r||e.stamp<active)return;
+        auto r=currentRow();if(!r||e.stamp<active)return;
         if((e.kind==Kind::RaidEnd&&e.id==r->id&&e.difficulty==r->diff)||
             (r->diff==8&&matchesKeyEnd(e,activeMap,activeKeyId,-r->id))){
             r->end=e.stamp;r->result=e.result;active=0;touch();nextScan=0;
@@ -306,8 +328,14 @@ struct History:Ledger {
         if(!thread.joinable()||e.logPath.empty())return;
         std::lock_guard g(lock);pov.push_back(e);cv.notify_one();
     }
-    void onFile(i64 stamp,const wstring& path){
-        if(auto a=lookup(stamp)){a->original=path;if(a->movie.empty())a->movie=path;touch();nextScan=0;}
+    bool onFile(const Event& start,const wstring& path){
+        if((start.kind!=Kind::Raid&&!start.key())||path.empty()||start.name.empty())return false;
+        auto a=exact(start.stamp,eventId(start),eventDiff(start));
+        // Keys store the level in the ID field. Check the dungeon name too.
+        if(!a||!a->localStart||a->ambiguous||a->name!=flat(start.name))return false;
+        if(!a->original.empty()||!a->movie.empty())return a->original==path;
+        a->original=a->movie=path;touch();nextScan=0;
+        return true;
     }
     bool pulse(const wstring& root,i64 now,bool visible){
         if(!thread.joinable())return false;

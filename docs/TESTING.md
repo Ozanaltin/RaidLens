@@ -30,7 +30,7 @@ if ($LASTEXITCODE) { throw "History test build failed" }
 & "$work\history_load.exe"
 ```
 
-Expect a PASS for truncated, conflicting and unordered rows read twice,
+Expect two PASS lines for recording identity and repeated history reads,
 then five timings for 421 through 40,000 synthetic attempts. The test
 generates a temporary history with one pull per minute and a kill every
 421 pulls. Each median covers seven fresh ledgers reading the same file,
@@ -42,6 +42,33 @@ isolated portable OBS profile and synthetic history across builds. Keep
 the dock visible. Use the OBS log timestamps for launch, the RaidLens
 dock load message and the first "Dock content painted" message. Record
 whether the window responds to input. Test cold and warm launches separately.
+
+### Attempts with the same start time
+
+The history check above creates raids and keys that share a millisecond
+with an older row. It checks outcomes, pull numbers, late video callbacks,
+a key exit followed by success, conflicting files and replay after reload.
+Only a fresh history row can accept a new recording. Live matches require
+the start, encounter ID and difficulty (or key level), plus the recorded
+encounter or dungeon name. A repeated identity already on disk keeps its
+previous result and paths, even when incomplete. A new file can remain
+unlinked. Check the OBS output folder if the dock warns about a match.
+
+To check playback on Windows, use an isolated portable OBS profile with
+automation off and no live logs. Record two short, visibly different test
+clips, then exit OBS. In the disposable profile only, create a new
+`attempts-v1.txt` beside the RaidLens settings. Use these two synthetic rows,
+replacing both copies of each placeholder with the corresponding local clip path using
+forward slashes. Do not replace an existing history file.
+
+```text
+1800000000000 1800000015000 42 16 0 0 0 "Test Boss" "Test" "" 0 "" "" "RAID_CLIP_PATH" "RAID_CLIP_PATH"
+1800000000000 1800000068000 -20 8 1 0 0 "Dungeon" "Test" "" 0 "" "" "KEY_CLIP_PATH" "KEY_CLIP_PATH"
+```
+
+Reopen OBS. In **Attempt history → Encounter & session**, select each
+entry and use **Play recording**. Expect a Mythic wipe with the raid clip
+and a completed +20 with the key clip. Repeat after restarting OBS.
 
 ## Portable recording checks
 
